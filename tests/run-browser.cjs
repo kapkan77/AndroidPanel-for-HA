@@ -15,7 +15,7 @@ const root=path.resolve(__dirname,'..');
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const browser=await chromium.launch({headless:true,...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})});
   try{
-    const page=await browser.newPage({viewport:{width:1920,height:1080}});page.setDefaultTimeout(8000);
+    const page=await browser.newPage({viewport:{width:1920,height:1080},locale:'ru-RU'});page.setDefaultTimeout(8000);
     const errors=[];page.on('pageerror',error=>errors.push(error.message));
     const base='http://127.0.0.1:'+server.address().port;
     let count=0;
@@ -28,6 +28,10 @@ const root=path.resolve(__dirname,'..');
     count+=(await require('./browser-android.cjs')(page)).checks;
     count+=(await require('./browser-interactions.cjs')(page,base+'/tests/preview.html')).checks;
     count+=(await require('./browser-appearance.cjs')(page,base+'/tests/preview.html')).checks;
+    count+=(await require('./browser-device-controls.cjs')(page,base+'/tests/device-controls-preview.html')).checks;
+    count+=(await require('./browser-entity-names.cjs')(page,base+'/tests/device-controls-preview.html')).checks;
+    count+=(await require('./browser-localization.cjs')(page,base+'/tests/device-controls-preview.html')).checks;
+    count+=(await require('./browser-alignment.cjs')(page,base+'/tests/device-controls-preview.html')).checks;
     if(errors.length)throw Error(errors.join('\n'));
     console.log(count+' browser checks passed using offline fixtures.');
   }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

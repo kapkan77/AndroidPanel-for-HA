@@ -6,17 +6,21 @@
   const isValid = state => state && !['unknown','unavailable'].includes(state.state);
   const timezoneFor = (config,hass) => config.timezone || hass?.config?.time_zone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   function inNight(date, start, end, timezone) {
+    const t=key=>tr({},null,key);
     const parts = new Intl.DateTimeFormat('en-GB', {timeZone:timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(date);
     const n = Number(parts.find(p=>p.type==='hour').value)*60+Number(parts.find(p=>p.type==='minute').value);
     const minutes = time => Number(time.split(':')[0])*60+Number(time.split(':')[1]);
     const a=minutes(start), b=minutes(end);
     return a===b || (a<b ? n>=a && n<b : n>=a || n<b);
   }
+  /* @grid-i18n */
   /* @grid-core */
+  /* @grid-align */
   /* @grid-templates */
+  /* @grid-device-controls */
   /* @grid-provisioner */
   class HmiRoomPanel extends HTMLElement {
-    static get version(){return '0.3.0';}
+    static get version(){return '0.4.0';}
     constructor() {
       super(); this.attachShadow({mode:'open'}); this.lastTouch=Date.now(); this.clockPreview=false; this.clockShown=false; this.busy=false;
       this.onNativeAdmin=()=>this.open('settings'); this.onNativeState=()=>this.refreshNativeState();
@@ -28,21 +32,22 @@
       this.shadowRoot.addEventListener('pointercancel',()=>this.gesture=null,true);
     }
     static getConfigElement(){return document.createElement('hmi-room-panel-editor');}
-    static getStubConfig(){return panelTemplate('climate-comfort','Новая комната');}
+    static getStubConfig(hass){return panelTemplate('climate-comfort',tr({},hass,'Новая комната'));}
     get preview(){return !!this._preview;}
     set preview(value){const changed=this._preview!==!!value;this._preview=!!value;if(changed&&this.config){this.build();this.update();}}
     setConfig(config) {
       const legacy=!config.widgets&&['heating','temperature','humidity','co2','voc','nightlight','humidifier','window'].every(key=>/^[a-z_]+\.[a-z0-9_]+$/.test(config[key]||''));
-      this.config={room:'Комната',night_start:'00:00',night_end:'08:00',idle_seconds:60,...config};
+      this.config={room:this.t("Комната"),night_start:'00:00',night_end:'08:00',idle_seconds:60,...config};
       this.config.pages=normalizePages(config.pages||[],this.config);this.activePage='main';this.menuHistory=[];
       if(config.widgets)this.config.widgets=splitHeaderWidgets(config.widgets,this.config);
       else if(!legacy||this.config.pages.length){this.config.widgets=initialWidgets(this.config);if(config.design||config.theme)applyDesign(this.config,config.design||'calm',config.theme||'dark');}
-      if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(this.config.night_start)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(this.config.night_end))throw new Error('Укажите время в формате ЧЧ:ММ');
-      new Intl.DateTimeFormat('ru-RU',{timeZone:timezoneFor(this.config,this._hass)});
+      if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(this.config.night_start)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(this.config.night_end))throw new Error(this.t("Укажите время в формате ЧЧ:ММ"));
+      new Intl.DateTimeFormat(localeFor(this.config,this._hass),{timeZone:timezoneFor(this.config,this._hass)});
       this.config.idle_seconds=clamp(finite(this.config.idle_seconds,60),10,3600);
       this.build(); if(this._hass) this.update();
     }
-    set hass(hass) { this._hass=hass; if(this.config) this.update(); }
+    set hass(hass) {const before=this._language;this._hass=hass;if(this.config){if(before&&before!==languageFor(this.config,hass)){this.close();this.build();}this.update();}}
+    t(key,values){return tr(this.config,this._hass,key,values);}
     getCardSize() {return 8;}
     connectedCallback() {
       this.timer=setInterval(()=>this.tick(),1000);
@@ -54,26 +59,27 @@
     q(s){return this.shadowRoot.querySelector(s);}
     all(s){return this.shadowRoot.querySelectorAll(s);}
     build(){
+      this.deviceDetails=null;this.deviceDrafts={};this._language=languageFor(this.config,this._hass);this.lang=this._language;
       const android=!this.preview&&/Android|HmiKiosk/.test(navigator.userAgent);
-      this.shadowRoot.innerHTML=`<style>${CSS}${GRID_CSS}</style>${android?'<dialog aria-label="Панель умного дома">':'<div class="desktop">'}<main class="screen"><div class="legacy-main">
-        <header><div><strong class="room"></strong><small>Климат и комфорт</small></div><button class="icon" data-settings aria-label="Служебное меню">${icon('settings')}</button></header>
-        <section class="thermostat"><span class="muted current-label">Сейчас в комнате</span><div class="temperature"><span data-current>—</span><small data-temperature-unit>°C</small></div><div class="adjust"><button data-step="-1" aria-label="Уменьшить температуру">${icon('minus')}</button><div><small>Желаемая</small><strong data-target>—</strong></div><button data-step="1" aria-label="Увеличить температуру">${icon('plus')}</button></div></section>
-        <section class="air"><div><small>Влажность</small><strong><span data-humidity>—</span><em data-unit="humidity">%</em></strong></div><div><small>CO₂</small><strong><span data-co2>—</span><em data-unit="co2">ppm</em></strong></div><div><small>VOC</small><strong><span data-voc>—</span><em data-unit="voc">ppb</em></strong></div></section>
-        <section class="device"><button class="device-label" data-open="light">${icon('light')}<span><strong>Ночник</strong><small data-light-status>—</small></span></button><button class="power" data-light aria-label="Включить или выключить ночник" aria-pressed="false">${icon('power')}</button></section>
-        <section class="device"><button class="device-label" data-open="humidifier">${icon('water')}<span><strong>Увлажнитель</strong><small data-water>—</small></span></button><button class="mode" data-open="modes"><span data-mode>—</span>${icon('down')}</button><button class="power" data-humidifier aria-label="Включить или выключить увлажнитель" aria-pressed="false">${icon('power')}</button></section>
-        <footer><button class="heat" data-heat aria-pressed="false">${icon('heat')}<span>Обогрев</span></button><span class="window">${icon('window')}<span data-window>—</span></span><ha-icon class="protection" icon="mdi:shield-lock-outline" aria-label="Состояние защиты"></ha-icon></footer>
-        </div><div class="free-grid" hidden></div><nav class="page-dots" hidden aria-label="Экраны панели"></nav><div class="menu-chrome" hidden><button data-page-back aria-label="Назад">${icon('back')}</button><strong data-page-title></strong></div><section class="overlay" data-overlay="grid-details" hidden><header><button class="icon" data-close aria-label="Назад">${icon('back')}</button><strong data-grid-title></strong></header><div class="overlay-content" data-grid-details></div></section>
-        <section class="overlay" data-overlay="modes" hidden><header><button class="icon" data-close aria-label="Назад">${icon('back')}</button><strong>Режим увлажнителя</strong></header><div class="overlay-content mode-list"></div></section>
-        <section class="overlay" data-overlay="humidifier" hidden><header><button class="icon" data-close aria-label="Назад">${icon('back')}</button><strong>Увлажнитель</strong></header><div class="overlay-content">${icon('water')}<strong data-humidifier-name>Увлажнитель</strong><div class="details"><div><small>Вода</small><strong data-detail-water>—</strong></div><div><small>Цель</small><strong data-detail-target>—</strong></div></div><button class="wide" data-open="modes">Режим: <span data-mode>—</span></button></div></section>
-        <section class="overlay" data-overlay="light" hidden><header><button class="icon" data-close aria-label="Назад">${icon('back')}</button><strong>Ночник</strong></header><div class="overlay-content">${icon('light')}<strong data-light-name>Свет</strong><button class="wide" data-light>${icon('power')}<span data-light-action>Включить</span></button></div></section>
-        <section class="overlay service-overlay" data-overlay="settings" hidden><div class="legacy-settings" hidden><header><button class="icon" data-close aria-label="Назад">${icon('back')}</button><strong>Служебное меню</strong></header><div class="overlay-content settings"><label class="switch"><span>Защита от детей</span><input type="checkbox" data-child-lock><span class="track"></span></label><small data-native-status>Киоск ещё не подключён</small><p>Ночные часы: <span data-schedule></span><br>После минуты без касаний</p><button class="wide" data-preview>${icon('clock')}Показать часы</button><button class="wide" data-exit hidden>Выйти из киоска</button></div></div><div class="free-grid service-grid"></div></section>
-        <section class="overlay security-overlay" data-overlay="security" hidden><header><button class="icon" data-close aria-label="Назад">${icon('back')}</button><strong data-security-title></strong></header><div data-security-content></div></section>
-        <section class="clock" hidden aria-label="Ночная заставка"><time data-clock></time><div data-date></div><div class="clock-temperature"><span data-clock-temp>—</span>°<small>В комнате</small></div></section>
+      this.shadowRoot.innerHTML=`<style>${CSS}${GRID_CSS}</style>${android?ownedHtml("<dialog aria-label=\"Панель умного дома\">",key=>this.t(key)):'<div class="desktop">'}<main class="screen"><div class="legacy-main">
+        <header><div><strong class="room"></strong><small>${esc(this.t("Климат и комфорт"))}</small></div><button class="icon" data-settings aria-label="${esc(this.t("Служебное меню"))}">${icon('settings')}</button></header>
+        <section class="thermostat"><span class="muted current-label">${esc(this.t("Сейчас в комнате"))}</span><div class="temperature"><span data-current>—</span><small data-temperature-unit>°C</small></div><div class="adjust"><button data-step="-1" aria-label="${esc(this.t("Уменьшить температуру"))}">${icon('minus')}</button><div><small>${esc(this.t("Желаемая"))}</small><strong data-target>—</strong></div><button data-step="1" aria-label="${esc(this.t("Увеличить температуру"))}">${icon('plus')}</button></div></section>
+        <section class="air"><div><small>${esc(this.t("Влажность"))}</small><strong><span data-humidity>—</span><em data-unit="humidity">%</em></strong></div><div><small>CO₂</small><strong><span data-co2>—</span><em data-unit="co2">ppm</em></strong></div><div><small>VOC</small><strong><span data-voc>—</span><em data-unit="voc">ppb</em></strong></div></section>
+        <section class="device"><button class="device-label" data-open="light">${icon('light')}<span><strong>${esc(this.t("Ночник"))}</strong><small data-light-status>—</small></span></button><button class="power" data-light aria-label="${esc(this.t("Включить или выключить ночник"))}" aria-pressed="false">${icon('power')}</button></section>
+        <section class="device"><button class="device-label" data-open="humidifier">${icon('water')}<span><strong>${esc(this.t("Увлажнитель"))}</strong><small data-water>—</small></span></button><button class="mode" data-open="modes"><span data-mode>—</span>${icon('down')}</button><button class="power" data-humidifier aria-label="${esc(this.t("Включить или выключить увлажнитель"))}" aria-pressed="false">${icon('power')}</button></section>
+        <footer><button class="heat" data-heat aria-pressed="false">${icon('heat')}<span>${esc(this.t("Обогрев"))}</span></button><span class="window">${icon('window')}<span data-window>—</span></span><ha-icon class="protection" icon="mdi:shield-lock-outline" aria-label="${esc(this.t("Состояние защиты"))}"></ha-icon></footer>
+        </div><div class="free-grid" hidden></div><nav class="page-dots" hidden aria-label="${esc(this.t("Экраны панели"))}"></nav><div class="menu-chrome" hidden><button data-page-back aria-label="${esc(this.t("Назад"))}">${icon('back')}</button><strong data-page-title></strong></div><section class="overlay" data-overlay="grid-details" hidden><header><button class="icon" data-close aria-label="${esc(this.t("Назад"))}">${icon('back')}</button><strong data-grid-title></strong></header><div class="overlay-content" data-grid-details></div></section>
+        <section class="overlay" data-overlay="modes" hidden><header><button class="icon" data-close aria-label="${esc(this.t("Назад"))}">${icon('back')}</button><strong>${esc(this.t("Режим увлажнителя"))}</strong></header><div class="overlay-content mode-list"></div></section>
+        <section class="overlay" data-overlay="humidifier" hidden><header><button class="icon" data-close aria-label="${esc(this.t("Назад"))}">${icon('back')}</button><strong>${esc(this.t("Увлажнитель"))}</strong></header><div class="overlay-content">${icon('water')}<strong data-humidifier-name>${esc(this.t("Увлажнитель"))}</strong><div class="details"><div><small>${esc(this.t("Вода"))}</small><strong data-detail-water>—</strong></div><div><small>${esc(this.t("Цель"))}</small><strong data-detail-target>—</strong></div></div><button class="wide" data-open="modes">${esc(this.t("Режим:"))} <span data-mode>—</span></button></div></section>
+        <section class="overlay" data-overlay="light" hidden><header><button class="icon" data-close aria-label="${esc(this.t("Назад"))}">${icon('back')}</button><strong>${esc(this.t("Ночник"))}</strong></header><div class="overlay-content">${icon('light')}<strong data-light-name>${esc(this.t("Свет"))}</strong><button class="wide" data-light>${icon('power')}<span data-light-action>${esc(this.t("Включить"))}</span></button></div></section>
+        <section class="overlay service-overlay" data-overlay="settings" hidden><div class="legacy-settings" hidden><header><button class="icon" data-close aria-label="${esc(this.t("Назад"))}">${icon('back')}</button><strong>${esc(this.t("Служебное меню"))}</strong></header><div class="overlay-content settings"><label class="switch"><span>${esc(this.t("Защита от детей"))}</span><input type="checkbox" data-child-lock><span class="track"></span></label><small data-native-status>${esc(this.t("Киоск ещё не подключён"))}</small><p>${esc(this.t("Ночные часы:"))} <span data-schedule></span><br>${esc(this.t("После минуты без касаний"))}</p><button class="wide" data-preview>${icon('clock')}${esc(this.t("Показать часы"))}</button><button class="wide" data-exit hidden>${esc(this.t("Выйти из киоска"))}</button></div></div><div class="free-grid service-grid"></div></section>
+        <section class="overlay security-overlay" data-overlay="security" hidden><header><button class="icon" data-close aria-label="${esc(this.t("Назад"))}">${icon('back')}</button><strong data-security-title></strong></header><div data-security-content></div></section>
+        <section class="clock" hidden aria-label="${esc(this.t("Ночная заставка"))}"><time data-clock></time><div data-date></div><div class="clock-temperature"><span data-clock-temp>—</span>°<small>${esc(this.t("В комнате"))}</small></div></section>
         <div class="notice" hidden role="status" aria-live="polite"></div>
       </main>${android?'</dialog>':'</div>'}`;
       this.q('.room').textContent=this.config.room;
       this.q('[data-schedule]').textContent=`${this.config.night_start}–${this.config.night_end}`;
-      this.q('[data-schedule]').parentElement.lastChild.textContent=`После ${this.config.idle_seconds} с без касаний`;
+      this.q('[data-schedule]').parentElement.lastChild.textContent=this.t("После {0} с без касаний",{0:this.config.idle_seconds});
       this.q('dialog')?.addEventListener('cancel',e=>e.preventDefault()); this.ensureDialog();
       this.all('[data-step]').forEach(b=>b.addEventListener('click',()=>this.adjust(Number(b.dataset.step))));
       this.all('[data-light]').forEach(b=>b.addEventListener('click',()=>this.toggle('nightlight','light')));
@@ -92,37 +98,44 @@
       this.q('.service-grid').addEventListener('click',e=>{const b=e.target.closest('[data-action]'),w=this._serviceWidgets?.find(w=>w.id===b?.closest('[data-widget-id]')?.dataset.widgetId);if(w&&b&&!b.disabled)this.widgetAction(w,b.dataset.action,Number(b.dataset.direction),b.dataset.target);});
       this.q('[data-page-back]').onclick=()=>this.navigate('back');
       this.q('.page-dots').addEventListener('click',e=>{const b=e.target.closest('[data-page-id]');if(b)this.navigate(b.dataset.pageId);});
+      const details=this.q('[data-grid-details]');
+      details.addEventListener('input',e=>{if(e.target.matches('input[type=range][data-device-control]'))this.detailInput(e.target,false);});
+      details.addEventListener('change',e=>{if(e.target.matches('input[data-device-control],select[data-device-control]'))this.detailInput(e.target,true);});
+      details.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;if(b.dataset.colorHue!=null)this.applyDeviceControl('color',[Number(b.dataset.colorHue),100]);else if(b.dataset.deviceControl)this.applyDeviceControl(b.dataset.deviceControl);});
+      details.addEventListener('pointerdown',e=>{if(e.target.matches('input[type=range]'))this.detailsEditing=e.target.dataset.deviceControl;});
+      details.addEventListener('pointercancel',()=>{if(this.detailsEditing)delete this.deviceDrafts[this.detailsEditing];this.detailsEditing=null;this.refreshDeviceDetails();});
       this.renderServiceMenu();this.renderGrid();
       this.refreshNativeState();
     }
     entity(key){return this._hass?.states[this.config[key]];}
-    number(key,decimals=0){const s=this.entity(key);const n=Number(s?.state);return isValid(s)&&Number.isFinite(n)?n.toFixed(decimals).replace('.',','):'—';}
+    number(key,decimals=0){const s=this.entity(key);const n=Number(s?.state);return isValid(s)&&Number.isFinite(n)?formatNumber(n,decimals,this.config,this._hass):'—';}
     update(){
       if(!this.q('.screen'))return;
       const heat=this.entity('heating'), light=this.entity('nightlight'), hum=this.entity('humidifier');
       this.q('[data-current]').textContent=this.number('temperature',1);this.q('[data-clock-temp]').textContent=this.number('temperature',1);
-      const target=Number(heat?.attributes.temperature);this.q('[data-target]').textContent=Number.isFinite(target)?target.toFixed(1).replace('.',',')+'°':'—';
+      const target=Number(heat?.attributes.temperature);this.q('[data-target]').textContent=Number.isFinite(target)?formatNumber(target,1,this.config,this._hass)+'°':'—';
       this.q('[data-temperature-unit]').textContent=this.entity('temperature')?.attributes.unit_of_measurement||this._hass?.config?.unit_system?.temperature||'°C';
       for(const key of ['humidity','co2','voc']){this.q('[data-'+key+']').textContent=this.number(key,0);this.q('[data-unit="'+key+'"]').textContent=this.entity(key)?.attributes.unit_of_measurement||'';}
       this.all('[data-light]').forEach(b=>b.setAttribute('aria-pressed',String(light?.state==='on')));
-      this.q('[data-light-status]').textContent=isValid(light)?(light.state==='on'?'Включён':'Выключен'):'Недоступен';
-      this.q('[data-light-action]').textContent=light?.state==='on'?'Выключить':'Включить';
+      this.q('[data-light-status]').textContent=isValid(light)?(light.state==='on'?this.t("Включён"):this.t("Выключен")):this.t("Недоступен");
+      this.q('[data-light-action]').textContent=light?.state==='on'?this.t("Выключить"):this.t("Включить");
       this.q('[data-humidifier]').setAttribute('aria-pressed',String(hum?.state==='on'));
       this.q('[data-heat]').setAttribute('aria-pressed',String(isValid(heat)&&heat.state!=='off'));
-      this.q('[data-humidifier-name]').textContent=hum?.attributes.friendly_name||'Увлажнитель';this.q('[data-light-name]').textContent=light?.attributes.friendly_name||'Свет';
+      this.q('[data-humidifier-name]').textContent=hum?.attributes.friendly_name||this.t("Увлажнитель");this.q('[data-light-name]').textContent=light?.attributes.friendly_name||this.t("Свет");
+      this.q('.legacy-main [data-open=light] strong').textContent=entityLabel({entity:this.config.nightlight,type:'light'},this._hass,this.config);this.q('.legacy-main [data-open=humidifier] strong').textContent=entityLabel({entity:this.config.humidifier,type:'humidifier'},this._hass,this.config);
       const water=Number(hum?.attributes.water_level), goal=Number(hum?.attributes.target_humidity);
-      this.q('[data-water]').textContent=isValid(hum)&&Number.isFinite(water)?'Вода '+water+'%':'Нет данных';
+      this.q('[data-water]').textContent=isValid(hum)&&Number.isFinite(water)?this.t("Вода ")+water+'%':this.t("Нет данных");
       this.q('[data-detail-water]').textContent=Number.isFinite(water)?water+'%':'—';this.q('[data-detail-target]').textContent=Number.isFinite(goal)?goal+'%':'—';
-      const mode=hum?.attributes.preset_mode;this.all('[data-mode]').forEach(e=>e.textContent=({Auto:'Авто',Low:'Тихо',Mid:'Средний',High:'Макс.'})[mode]||'Режим');
-      const win=this.entity('window');this.q('[data-window]').textContent=isValid(win)?(win.state==='on'?'Окно открыто':'Окно закрыто'):'Окно: нет данных';
+      const mode=hum?.attributes.preset_mode;this.all('[data-mode]').forEach(e=>e.textContent=mode?modeLabel(mode,this.config,this._hass):this.t("Режим"));
+      const win=this.entity('window');this.q('[data-window]').textContent=isValid(win)?(win.state==='on'?this.t("Окно открыто"):this.t("Окно закрыто")):this.t("Окно: нет данных");
       this.all('[data-step], [data-heat]').forEach(b=>b.disabled=this.busy||!isValid(heat));
       this.all('[data-light]').forEach(b=>b.disabled=this.busy||!isValid(light));this.q('[data-humidifier]').disabled=this.busy||!isValid(hum);
-      const modes=hum?.attributes.preset_modes||[];const list=this.q('.mode-list');if(list.dataset.modes!==JSON.stringify(modes)){list.textContent='';modes.forEach(value=>{const b=document.createElement('button');b.textContent=({Auto:'Авто',Low:'Тихо',Mid:'Средний',High:'Максимальный'})[value]||value;b.dataset.preset=value;b.addEventListener('click',()=>{this.service('fan','set_preset_mode',{entity_id:this.config.humidifier,preset_mode:value});this.close();});list.append(b);});list.dataset.modes=JSON.stringify(modes);}list.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.preset===mode)));
-      this.renderGrid();this.renderServiceMenu();if(this.alarmCard)this.alarmCard.hass=this._hass;this.refreshAlarmStatus();
+      const modes=hum?.attributes.preset_modes||[];const list=this.q('.mode-list');if(list.dataset.modes!==JSON.stringify(modes)){list.textContent='';modes.forEach(value=>{const b=document.createElement('button');b.textContent=({Auto:this.t("Авто"),Low:this.t("Тихо"),Mid:this.t("Средний"),High:this.t("Максимальный")})[value]||value;b.dataset.preset=value;b.addEventListener('click',()=>{this.service('fan','set_preset_mode',{entity_id:this.config.humidifier,preset_mode:value});this.close();});list.append(b);});list.dataset.modes=JSON.stringify(modes);}list.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.preset===mode)));
+      this.renderGrid();this.renderServiceMenu();this.refreshDeviceDetails();if(this.alarmCard)this.alarmCard.hass=this._hass;if(this.securityWidget)this.q('[data-security-title]').textContent=widgetLabel(this.securityWidget,this._hass,this.config);this.refreshAlarmStatus();
     }
     get currentPage(){return this.config.pages?.find(p=>p.id===this.activePage);}
     get widgets(){return this.currentPage?.widgets||this.config.widgets||[];}
-    pageList(){return [{id:'main',title:this.config.main_title||'Главный'},...(this.config.pages||[]).filter(p=>p.kind==='page')];}
+    pageList(){return [{id:'main',title:this.config.main_title||this.t("Главный")},...(this.config.pages||[]).filter(p=>p.kind==='page')];}
     renderGrid(){
       if(!this.q('.free-grid')||!this.config.widgets)return;
       patchMarkup(this.q('.free-grid'),this.widgets.map(w=>widgetMarkup(w,this._hass,this.config)).join(''));
@@ -135,7 +148,7 @@
       if(this.preview)return;
       if(id==='service'){if(window.HmiKiosk)window.HmiKiosk.requestSettings();else this.open('settings');return;}
       if(id==='back')id=this.menuHistory.pop()||'main';
-      else if(id!=='main'&&!this.config.pages?.some(p=>p.id===id)){this.notice('Выберите экран или меню в конструкторе');return;}
+      else if(id!=='main'&&!this.config.pages?.some(p=>p.id===id)){this.notice(this.t("Выберите экран или меню в конструкторе"));return;}
       else if(this.config.pages?.find(p=>p.id===id)?.kind==='menu')this.menuHistory.push(this.activePage||'main');else this.menuHistory=[];
       this.close();this.activePage=id;this.renderGrid();
     }
@@ -152,7 +165,7 @@
     previewClock(){this.close();this.clockPreview=true;this.previewUntil=Date.now()+120000;this.setClock(true);this.tick();}
     async service(domain,service,data){
       if(this.preview||!this._hass)return;
-      const run=async()=>{this.busy=true;this.update();try{await this._hass.callService(domain,service,typeof data==='function'?data():data);}catch(e){this.notice('Не удалось выполнить: '+(e.message||'нет связи'));}finally{this.busy=false;this.update();}};
+      const run=async()=>{this.busy=true;this.update();try{await this._hass.callService(domain,service,typeof data==='function'?data():data);}catch(e){this.notice(this.t("Не удалось выполнить: ")+(e.message||this.t("нет связи")));}finally{this.busy=false;this.update();}};
       this.serviceQueue=(this.serviceQueue||Promise.resolve()).then(run,run);return this.serviceQueue;
     }
     widgetAction(w,action,direction,target){
@@ -162,7 +175,7 @@
         if(action==='service_back')this.close();
         else if(action==='service_clock')this.previewClock();
         else if(action==='service_exit')window.HmiKiosk?.exitKiosk();
-        else if(action==='service_pin'){if(typeof window.HmiKiosk?.openPinSettings==='function')window.HmiKiosk.openPinSettings();else this.notice('Обновите приложение киоска для настройки PIN');}
+        else if(action==='service_pin'){if(typeof window.HmiKiosk?.openPinSettings==='function')window.HmiKiosk.openPinSettings();else this.notice(this.t("Обновите приложение киоска для настройки PIN"));}
         else if(action==='service_lock'){window.HmiKiosk?.setChildLock(!this.nativeState?.locked);this.refreshNativeState();}
         else if(action==='service_link')this.navigate(target);return;
       }
@@ -186,12 +199,12 @@
       }
     }
     async openAlarm(w){
-      if(this.preview||!isValid(this._hass?.states[w.entity]))return;this.open('security');const token=this.securityToken;this.q('[data-security-title]').textContent=w.label||'Сигнализация';const content=this.q('[data-security-content]');content.textContent='Загрузка…';
-      try{const helpers=await window.loadCardHelpers();if(token!==this.securityToken)return;const card=helpers.createCardElement({type:'alarm-panel',entity:w.entity,states:['arm_home','arm_away','arm_night']});card.hass=this._hass;content.textContent='';content.append(card);this.alarmCard=card;}catch(_){if(token===this.securityToken)content.textContent='Не удалось открыть сигнализацию. Проверьте подключение.';}
+      if(this.preview||!isValid(this._hass?.states[w.entity]))return;this.open('security');this.securityWidget=w;const token=this.securityToken;this.q('[data-security-title]').textContent=widgetLabel(w,this._hass,this.config);const content=this.q('[data-security-content]');content.textContent=this.t("Загрузка…");
+      try{const helpers=await window.loadCardHelpers();if(token!==this.securityToken)return;const card=helpers.createCardElement({type:'alarm-panel',entity:w.entity,states:['arm_home','arm_away','arm_night']});card.hass=this._hass;content.textContent='';content.append(card);this.alarmCard=card;}catch(_){if(token===this.securityToken)content.textContent=this.t("Не удалось открыть сигнализацию. Проверьте подключение.");}
     }
     openKeypad(w){
-      if(this.preview)return;this.open('security');this.q('[data-security-title]').textContent=w.label||'Введите код';const box=this.q('[data-security-content]');
-      box.innerHTML=`<div class="pin-entry"><input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="12" autocomplete="off" aria-label="Код" placeholder="Введите код"><p data-pin-status role="status"></p><div class="pin-pad">${['1','2','3','4','5','6','7','8','9','C','0','⌫'].map(d=>`<button data-digit="${d}">${d}</button>`).join('')}</div><button class="wide" data-pin-submit>${esc(w.entity?.startsWith('alarm_control_panel.')?(ALARM_ACTIONS[w.alarm_action||'alarm_disarm']?.title||'Снять с охраны'):'Подтвердить')}</button></div>`;
+      if(this.preview)return;this.open('security');this.securityWidget=w;this.q('[data-security-title]').textContent=widgetLabel(w,this._hass,this.config);const box=this.q('[data-security-content]');
+      box.innerHTML=`<div class="pin-entry"><input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="12" autocomplete="off" aria-label="${esc(this.t("Код"))}" placeholder="${esc(this.t("Введите код"))}"><p data-pin-status role="status"></p><div class="pin-pad">${['1','2','3','4','5','6','7','8','9','C','0','⌫'].map(d=>`<button data-digit="${d}">${d}</button>`).join('')}</div><button class="wide" data-pin-submit>${esc(w.entity?.startsWith('alarm_control_panel.')?(this.t(ALARM_ACTIONS[w.alarm_action||'alarm_disarm']?.title||'Снять с охраны')):this.t("Подтвердить"))}</button></div>`;
       const input=box.querySelector('input');input.oninput=()=>{input.value=input.value.replace(/\D/g,'').slice(0,12);this.lastTouch=Date.now();};
       box.querySelectorAll('[data-digit]').forEach(b=>b.onclick=()=>{if(input.disabled)return;input.value=b.dataset.digit==='C'?'':b.dataset.digit==='⌫'?input.value.slice(0,-1):(input.value+b.dataset.digit).slice(0,12);this.lastTouch=Date.now();});
       box.querySelector('[data-pin-submit]').onclick=()=>this.submitPin(w);input.onkeydown=e=>{if(e.key==='Enter')this.submitPin(w);};this.pinTouched=Date.now();
@@ -199,39 +212,84 @@
     async submitPin(w){
       if(this.preview)return;const box=this.q('[data-security-content]'),input=box.querySelector('input'),status=box.querySelector('[data-pin-status]');if(!input||input.disabled)return;
       delete status.dataset.valid;
-      if(!/^(script|alarm_control_panel)\.[a-z0-9_]+$/.test(w.entity||'')){status.textContent='Выберите сигнализацию или сценарий в конструкторе';return;}
-      if(!/^\d{1,12}$/.test(input.value)){status.textContent='Введите цифровой код';return;}
+      if(!/^(script|alarm_control_panel)\.[a-z0-9_]+$/.test(w.entity||'')){status.textContent=this.t("Выберите сигнализацию или сценарий в конструкторе");return;}
+      if(!/^\d{1,12}$/.test(input.value)){status.textContent=this.t("Введите цифровой код");return;}
       const alarm=w.entity.startsWith('alarm_control_panel.'),action=Object.hasOwn(ALARM_ACTIONS,w.alarm_action)?w.alarm_action:'alarm_disarm';
-      if(alarm&&!isValid(this._hass?.states[w.entity])){input.value='';status.textContent='Сигнализация недоступна';return;}
-      if(alarm&&this._hass.states[w.entity].state===ALARM_ACTIONS[action].state){input.value='';status.textContent=ALARM_NAMES[ALARM_ACTIONS[action].state];return;}
-      const token=this.securityToken,code=input.value;input.value='';input.disabled=true;status.textContent='Проверка…';
+      if(alarm&&!isValid(this._hass?.states[w.entity])){input.value='';status.textContent=this.t("Сигнализация недоступна");return;}
+      if(alarm&&this._hass.states[w.entity].state===ALARM_ACTIONS[action].state){input.value='';status.textContent=this.t(ALARM_NAMES[ALARM_ACTIONS[action].state]);return;}
+      const token=this.securityToken,code=input.value;input.value='';input.disabled=true;status.textContent=this.t("Проверка…");
       try{
-        if(alarm){this.alarmRequest={entity:w.entity,expected:ALARM_ACTIONS[action].state,deadline:Date.now()+30000,token};status.textContent='Ожидание состояния сигнализации…';await this._hass.callService('alarm_control_panel',action,{entity_id:w.entity,code});if(token!==this.securityToken)return;this.refreshAlarmStatus();return;}
-        const result=await this._hass.callWS({type:'call_service',domain:'script',service:w.entity.split('.')[1],service_data:{code},return_response:true});if(token!==this.securityToken)return;const valid=result?.response?.valid;if(typeof valid!=='boolean')throw new Error('response_format');status.textContent=valid?'Код принят':'Неверный код';status.dataset.valid=String(valid);
-      }catch(e){if(token!==this.securityToken)return;this.alarmRequest=null;status.textContent=e.message==='response_format'?'Сценарий должен вернуть valid: true или valid: false':'Не удалось проверить код или выполнить команду';}finally{if(token===this.securityToken&&!this.alarmRequest)input.disabled=false;}
+        if(alarm){this.alarmRequest={entity:w.entity,expected:ALARM_ACTIONS[action].state,deadline:Date.now()+30000,token};status.textContent=this.t("Ожидание состояния сигнализации…");await this._hass.callService('alarm_control_panel',action,{entity_id:w.entity,code});if(token!==this.securityToken)return;this.refreshAlarmStatus();return;}
+        const result=await this._hass.callWS({type:'call_service',domain:'script',service:w.entity.split('.')[1],service_data:{code},return_response:true});if(token!==this.securityToken)return;const valid=result?.response?.valid;if(typeof valid!=='boolean')throw new Error('response_format');status.textContent=valid?this.t("Код принят"):this.t("Неверный код");status.dataset.valid=String(valid);
+      }catch(e){if(token!==this.securityToken)return;this.alarmRequest=null;status.textContent=e.message==='response_format'?this.t("Сценарий должен вернуть valid: true или valid: false"):this.t("Не удалось проверить код или выполнить команду");}finally{if(token===this.securityToken&&!this.alarmRequest)input.disabled=false;}
     }
-    refreshAlarmStatus(){const r=this.alarmRequest;if(!r||r.token!==this.securityToken)return;const status=this.q('[data-pin-status]'),input=this.q('.pin-entry input');if(!status||!input)return;const state=this._hass?.states[r.entity]?.state;if(state===r.expected){status.textContent=ALARM_NAMES[state]||state;status.dataset.valid='true';this.alarmRequest=null;input.disabled=false;}else if(Date.now()>r.deadline){status.textContent='Статус не изменился. Проверьте код и связь.';delete status.dataset.valid;this.alarmRequest=null;input.disabled=false;}}
+    refreshAlarmStatus(){const r=this.alarmRequest;if(!r||r.token!==this.securityToken)return;const status=this.q('[data-pin-status]'),input=this.q('.pin-entry input');if(!status||!input)return;const state=this._hass?.states[r.entity]?.state;if(state===r.expected){status.textContent=ALARM_NAMES[state]?this.t(ALARM_NAMES[state]):state;status.dataset.valid='true';this.alarmRequest=null;input.disabled=false;}else if(Date.now()>r.deadline){status.textContent=this.t("Статус не изменился. Проверьте код и связь.");delete status.dataset.valid;this.alarmRequest=null;input.disabled=false;}}
     widgetDetails(w,onlyModes){
-      this.open('grid-details');const state=this._hass?.states[w.entity],a=state?.attributes||{},domain=w.entity?.split('.')[0],box=this.q('[data-grid-details]');
-      this.q('[data-grid-title]').textContent=w.label||a.friendly_name||'Устройство';box.textContent='';
-      const line=document.createElement('p');line.textContent=isValid(state)?(onlyModes?'Выберите режим':`Состояние: ${state.state==='on'?'включён':state.state==='off'?'выключен':state.state}${a.water_level!=null?' · Вода '+a.water_level+'%':''}${a.target_humidity!=null?' · Цель '+a.target_humidity+'%':''}`):'Устройство недоступно';box.append(line);
-      for(const mode of a.preset_modes||a.available_modes||[]){const b=document.createElement('button');b.className='wide';b.textContent=MODE_NAMES[mode]||mode;b.disabled=!isValid(state);b.setAttribute('aria-pressed',String((a.preset_mode||a.mode)===mode));b.onclick=()=>{if(['fan','humidifier'].includes(domain))this.service(domain,domain==='fan'?'set_preset_mode':'set_mode',{entity_id:w.entity,[domain==='fan'?'preset_mode':'mode']:mode});this.close();};box.append(b);}
-      if(!onlyModes){const b=document.createElement('button');b.className='wide';b.textContent=state?.state==='on'?'Выключить':'Включить';b.disabled=!isValid(state);b.onclick=()=>{this.widgetAction(w,'toggle');this.close();};box.append(b);}
+      this.open('grid-details');this.deviceDetails={widget:w,onlyModes:!!onlyModes};this.deviceDrafts={};this.refreshDeviceDetails();
+    }
+    refreshDeviceDetails(){
+      const info=this.deviceDetails,box=this.q('[data-grid-details]');if(!info||!box||this.q('[data-overlay="grid-details"]').hidden)return;
+      const w=info.widget,state=this._hass?.states[w.entity],a=state?.attributes||{},valid=isValid(state),controls=selectedDeviceControls(w,this._hass,info.onlyModes,this.config);
+      const extras=info.onlyModes?[]:detailExtras(w).map(item=>({item,control:extraControl(w,item,this._hass,this.config)}));
+      for(const [key,draft] of Object.entries(this.deviceDrafts))if(key!==this.detailsEditing&&Date.now()-draft.time>5000)delete this.deviceDrafts[key];
+      for(const c of [...controls,...extras.map(x=>x.control)]){
+        const draft=this.deviceDrafts[c.key];if(draft&&c.key!==this.detailsEditing&&(Date.now()-draft.time>5000||JSON.stringify(c.value)===JSON.stringify(draft.value)))delete this.deviceDrafts[c.key];
+      }
+      this.q('[data-grid-title]').textContent=widgetLabel(w,this._hass,this.config);
+      const status=valid?(info.onlyModes?this.t("Выберите режим"):this.t("Состояние: {0}{1}{2}",{0:state.state==='on'?this.t("включён"):state.state==='off'?this.t("выключен"):state.state,1:a.water_level!=null?this.t(" · Вода ")+a.water_level+'%':'',2:a.current_humidity!=null?this.t(" · Влажность ")+a.current_humidity+'%':''})):this.t("Устройство недоступно");
+      const extraHtml=extras.map(({item,control:c})=>c.kind==='read'?`<section class="detail-control detail-read" data-control-id="${esc(c.key)}"><span>${esc(c.label)}</span><strong>${esc(c.value)}</strong></section>`:detailControlMarkup(c,!extraAvailable(item.entity,this._hass),this.deviceDrafts,this.config,this._hass)).join('');
+      const showStatus=!valid||info.onlyModes||!controls.some(c=>c.key==='power')||a.water_level!=null||a.current_humidity!=null;
+      patchMarkup(box,`${showStatus?`<p class="device-summary" role="status">${esc(status)}</p>`:''}${controls.map(c=>detailControlMarkup(c,!valid,this.deviceDrafts,this.config,this._hass)).join('')}${extraHtml}${!controls.length&&!extras.length?ownedHtml("<p class=\"device-summary\">Параметры не выбраны или недоступны для этого устройства.</p>",key=>this.t(key)):''}`);
+      box.querySelectorAll('input[data-value],select[data-value]').forEach(input=>{if(input.dataset.deviceControl!==this.detailsEditing)input.value=input.dataset.value;});
+    }
+    detailInput(input,commit){
+      if(!this.deviceDetails)return;const key=input.dataset.deviceControl,value=input.type==='range'?Number(input.value):input.value;
+      this.deviceDrafts[key]={value,time:Date.now()};this.lastTouch=Date.now();
+      if(commit){this.detailsEditing=null;this.applyDeviceControl(key,value);}else{this.detailsEditing=key;this.refreshDeviceDetails();}
+    }
+    applyDeviceControl(key,value){
+      if(this.preview||!this.deviceDetails)return;const w=this.deviceDetails.widget,state=this._hass?.states[w.entity],domain=w.entity?.split('.')[0];
+      let c=selectedDeviceControls(w,this._hass,this.deviceDetails.onlyModes,this.config).find(c=>c.key===key||c.key==='color'&&['color_hue','color_sat'].includes(key));
+      let target=w.entity,targetDomain=domain;
+      if(key.startsWith('extra:')){const item=detailExtras(w).find(i=>'extra:'+i.entity===key);if(!item)return;target=item.entity;targetDomain=target.split('.')[0];c=extraControl(w,item,this._hass,this.config);}
+      if(!c||!(key.startsWith('extra:')?extraAvailable(target,this._hass):isValid(this._hass?.states[target]))){delete this.deviceDrafts[key];this.detailsEditing=null;this.refreshDeviceDetails();return;}
+      const data={entity_id:target};let action;
+      if(c.kind==='range'){
+        const numeric=Number(value);if(!Number.isFinite(numeric))return;
+        const step=c.step,rounded=Math.round((clamp(numeric,c.min,c.max)-c.min)/step)*step+c.min,valueSafe=Math.round(clamp(rounded,c.min,c.max)*1000)/1000;
+        this.deviceDrafts[key]={value:valueSafe,time:Date.now()};
+        const mapping={brightness:['turn_on','brightness_pct'],color_temp:['turn_on','color_temp_kelvin'],humidity:['set_humidity','humidity'],percentage:['set_percentage','percentage']};
+        const [service,field]=key.startsWith('extra:')?['set_value','value']:mapping[key]||[];if(!service)return;action=service;data[field]=valueSafe;
+      }else if(c.kind==='select'){
+        if(!c.options.includes(value))return;this.deviceDrafts[key]={value,time:Date.now()};
+        if(key.startsWith('extra:')){action='select_option';data.option=value;}
+        else if(key==='effect'){action='turn_on';data.effect=value;}
+        else if(key==='direction'){action='set_direction';data.direction=value;}
+        else{action=domain==='fan'?'set_preset_mode':'set_mode';data[domain==='fan'?'preset_mode':'mode']=value;}
+      }else if(c.kind==='color'){
+        const pair=key==='color'&&Array.isArray(value)?value:[this.deviceDrafts.color_hue?.value??c.value[0],this.deviceDrafts.color_sat?.value??c.value[1]];
+        if(!pair.every(n=>Number.isFinite(Number(n))))return;data.hs_color=[clamp(Number(pair[0]),0,360),clamp(Number(pair[1]),0,100)];action='turn_on';this.deviceDrafts.color_hue={value:data.hs_color[0],time:Date.now()};this.deviceDrafts.color_sat={value:data.hs_color[1],time:Date.now()};
+      }else if(c.kind==='toggle'){
+        const on=this.deviceDrafts[key]?.value??c.value;const next=!on;this.deviceDrafts[key]={value:next,time:Date.now()};
+        if(key==='oscillating'){action='oscillate';data.oscillating=next;}else action=next?'turn_on':'turn_off';
+      }else if(key==='white'){action='turn_on';data.white=255;}
+      else if(c.kind==='button'&&key.startsWith('extra:'))action='press';
+      if(!action)return;this.refreshDeviceDetails();this.service(targetDomain,action,data);
     }
     toggle(key,domain){const e=this.entity(key);if(isValid(e))this.service(domain,e.state==='on'?'turn_off':'turn_on',{entity_id:this.config[key]});}
     adjust(direction){const e=this.entity('heating');if(!isValid(e))return;const a=e.attributes;const current=Number(a.temperature);if(!Number.isFinite(current))return;const value=Math.round(Math.max(Number(a.min_temp??5),Math.min(Number(a.max_temp??35),current+direction*Number(a.target_temp_step||.1)))*10)/10;this.service('climate','set_temperature',{entity_id:this.config.heating,temperature:value});}
-    close(){const settings=this.q('[data-overlay="settings"]');if(!this.preview&&settings&&!settings.hidden){try{window.HmiKiosk?.endAdminSession();}catch(_){}}this.securityToken=(this.securityToken||0)+1;this.alarmCard=null;this.alarmRequest=null;const security=this.q('[data-security-content]');if(security)security.textContent='';this.all('[data-overlay]').forEach(e=>e.hidden=true);this.lastTouch=Date.now();}
-    open(name){this.close();const e=this.q('[data-overlay="'+name+'"]');if(e)e.hidden=false;this.refreshNativeState();}
+    close(){const settings=this.q('[data-overlay="settings"]');if(!this.preview&&settings&&!settings.hidden){try{window.HmiKiosk?.endAdminSession();}catch(_){}}this.deviceDetails=null;this.deviceDrafts={};this.detailsEditing=null;this.securityToken=(this.securityToken||0)+1;this.alarmCard=null;this.alarmRequest=null;this.securityWidget=null;const security=this.q('[data-security-content]');if(security)security.textContent='';this.all('[data-overlay]').forEach(e=>e.hidden=true);this.lastTouch=Date.now();}
+    open(name){if(['light','humidifier','modes'].includes(name)){const key=name==='light'?'nightlight':'humidifier';if(this.config[key])return this.widgetDetails({id:key,type:name==='light'?'light':'humidifier',entity:this.config[key],label:''},name==='modes');}this.close();const e=this.q('[data-overlay="'+name+'"]');if(e)e.hidden=false;this.refreshNativeState();}
     refreshNativeState(){
       if(!this.q('[data-child-lock]')||this.preview)return;
       let state={owner:false,locked:false};try{if(window.HmiKiosk)state=JSON.parse(window.HmiKiosk.getState());}catch(_){}
       this.nativeState=state;this.renderServiceMenu();
       this.q('[data-child-lock]').checked=!!state.locked;this.q('[data-child-lock]').disabled=!state.owner;
-      this.q('[data-native-status]').textContent=state.owner?(state.locked?'Выход и настройки защищены PIN':'Защита выключена'):(window.HmiKiosk?'Режим киоска ещё не настроен':'Защита управляется на самой панели');
+      this.q('[data-native-status]').textContent=state.owner?(state.locked?this.t("Выход и настройки защищены PIN"):this.t("Защита выключена")):(window.HmiKiosk?this.t("Режим киоска ещё не настроен"):this.t("Защита управляется на самой панели"));
       this.q('.protection').style.opacity=state.owner&&state.locked?'1':'.25';this.q('[data-exit]').hidden=!window.HmiKiosk;
     }
     setClock(visible){if(this.preview)return;if(visible){const idle=this.lastTouch;this.close();this.lastTouch=idle;}this.clockShown=visible;this.q('.clock').hidden=!visible;try{window.HmiKiosk?.setBrightness(visible ? clamp(finite(this.config.night_brightness,4.5),1,100)/100 : clamp(finite(this.config.day_brightness,40),1,100)/100);}catch(_){} }
-    tick(){if(this.preview||!this.config||!this.q('.clock'))return;const now=new Date();this.refreshAlarmStatus();if(!this.q('[data-overlay="security"]').hidden&&Date.now()-this.lastTouch>45000)this.close();if(this.clockPreview&&Date.now()>this.previewUntil)this.clockPreview=false;const night=inNight(now,this.config.night_start,this.config.night_end,timezoneFor(this.config,this._hass));const show=this.clockPreview||(night&&Date.now()-this.lastTouch>=this.config.idle_seconds*1000);if(show!==this.clockShown)this.setClock(show);this.q('[data-clock]').textContent=new Intl.DateTimeFormat('ru-RU',{timeZone:timezoneFor(this.config,this._hass),hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now);this.q('[data-date]').textContent=new Intl.DateTimeFormat('ru-RU',{timeZone:timezoneFor(this.config,this._hass),weekday:'long',day:'numeric',month:'long'}).format(now);if(this.widgets.some(w=>w.type==='clock'))this.renderGrid();}
+    tick(){if(this.preview||!this.config||!this.q('.clock'))return;const now=new Date();this.refreshAlarmStatus();this.refreshDeviceDetails();if(!this.q('[data-overlay="security"]').hidden&&Date.now()-this.lastTouch>45000)this.close();if(this.clockPreview&&Date.now()>this.previewUntil)this.clockPreview=false;const night=inNight(now,this.config.night_start,this.config.night_end,timezoneFor(this.config,this._hass));const show=this.clockPreview||(night&&Date.now()-this.lastTouch>=this.config.idle_seconds*1000);if(show!==this.clockShown)this.setClock(show);this.q('[data-clock]').textContent=new Intl.DateTimeFormat(localeFor(this.config,this._hass),{timeZone:timezoneFor(this.config,this._hass),hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now);this.q('[data-date]').textContent=new Intl.DateTimeFormat(localeFor(this.config,this._hass),{timeZone:timezoneFor(this.config,this._hass),weekday:'long',day:'numeric',month:'long'}).format(now);if(this.widgets.some(w=>w.type==='clock'))this.renderGrid();}
     notice(text){const e=this.q('.notice');e.textContent=text;e.hidden=false;clearTimeout(this.noticeTimer);this.noticeTimer=setTimeout(()=>e.hidden=true,5000);}
   }
   const CSS=responsiveCss(`
@@ -251,6 +309,7 @@
     .page-dots{position:absolute;bottom:1cqi;left:50%;transform:translateX(-50%);z-index:3;display:flex;gap:1.5cqi;padding:1cqi 1.8cqi;border-radius:3cqi;background:#101418cc}.page-dots button{min-height:0;width:1.7cqi;height:1.7cqi;min-width:0;padding:0;border-radius:50%;background:#64717c}.page-dots button.active{background:#f4b679}.menu-chrome{position:absolute;top:0;left:0;right:0;padding:1.6cqi 3.3cqi;display:flex;align-items:center;gap:2.5cqi;z-index:4;background:#101418ef;font-size:4cqi}.menu-chrome button{min-height:8cqi;width:8cqi}.service-overlay{padding:0!important}.service-links{display:flex;flex-direction:column;gap:2cqi;max-height:24cqi;overflow:auto}.security-overlay{overflow:auto;--primary-text-color:#f1f3f5;--secondary-text-color:#a2adb6;--ha-card-background:#1c2228;--card-background-color:#1c2228;--ha-color-form-background:#101418;--input-fill-color:#101418;--mdc-text-field-ink-color:#f1f3f5;--mdc-theme-surface:#1c2228}.security-overlay header{flex-shrink:0}.security-overlay [data-security-content]{flex:1;min-height:0;padding-top:2cqi}.pin-entry{height:100%;display:flex;flex-direction:column;align-items:center;gap:2cqi;padding:1cqi 4cqi}.pin-entry input{font:inherit;font-size:6cqi;color:#f1f3f5;background:#1c2228;border:1px solid #536170;border-radius:2cqi;padding:2cqi;width:100%;text-align:center;letter-spacing:1cqi}.pin-entry p{font-size:3cqi;min-height:4cqi;margin:0;color:#bac7d2;letter-spacing:0}.pin-entry p[data-valid=true]{color:#8cd5b1}.pin-entry p[data-valid=false]{color:#ffb8ac}.pin-pad{display:grid;grid-template-columns:repeat(3,1fr);gap:2cqi;width:100%;flex:1;min-height:0}.pin-pad button{font-size:5.5cqi;min-height:10cqi}.pin-entry>[data-pin-submit]{width:100%;background:#f4b679;color:#211b14}
     @media(max-height:610px){.current-label{display:none}.temperature{font-size:12cqi}.thermostat{gap:.5cqi}}
     .page-dots,.menu-chrome{background:var(--bg);color:var(--text)}.page-dots button.active{background:var(--accent)}.security-overlay{--primary-text-color:var(--text);--secondary-text-color:var(--muted);--ha-card-background:var(--surface);--card-background-color:var(--surface);--ha-color-form-background:var(--bg);--input-fill-color:var(--bg);--mdc-text-field-ink-color:var(--text);--mdc-theme-surface:var(--surface)}.pin-entry input{background:var(--surface);color:var(--text)}.pin-entry p{color:var(--muted)}.pin-entry>[data-pin-submit]{background:var(--accent);color:var(--bg)}
+    ${DEVICE_DETAILS_CSS}
   `);
   /* @grid-editor */
   if(!customElements.get(TAG))customElements.define(TAG,HmiRoomPanel);

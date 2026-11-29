@@ -24,7 +24,7 @@ customElements.define('ha-icon',class extends HTMLElement{
     this.style.cssText='display:inline-flex;align-items:center;justify-content:center;width:var(--mdc-icon-size,24px);height:var(--mdc-icon-size,24px);flex-shrink:0';this.attachShadow({mode:'open'}).innerHTML=`<svg viewBox="0 0 24 24" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${paths}"/></svg>`;}
 });
 const state=(id,value,attrs={})=>({entity_id:id,state:value,attributes:attrs});
-window.demoHass={user:{is_admin:true,id:'demo-admin'},config:{time_zone:'Europe/Berlin',unit_system:{temperature:'°C'}},states:{
+window.demoHass={language:'ru',locale:{language:'ru'},user:{is_admin:true,id:'demo-admin'},config:{time_zone:'Europe/Berlin',unit_system:{temperature:'°C'}},states:{
   'climate.demo':state('climate.demo','heat',{friendly_name:'Отопление комнаты',current_temperature:23.4,temperature:23,hvac_modes:['heat','off'],min_temp:5,max_temp:35,target_temp_step:.5}),
   'sensor.demo_temperature':state('sensor.demo_temperature','23.4',{friendly_name:'Температура комнаты',unit_of_measurement:'°C'}),
   'sensor.demo_humidity':state('sensor.demo_humidity','46',{friendly_name:'Влажность комнаты',unit_of_measurement:'%'}),

@@ -34,6 +34,8 @@ Chromium: `npm install --no-save playwright`, `npx playwright install chromium`,
 затем `node tests/browser-portability.cjs http://localhost:8765/tests/preview.html`.
 Проверки 0.3.0 также воспроизводят удерживаемые нажатия во время обновлений HA,
 касание, свайп, пробуждение, шесть тем, произвольные размеры и историю.
+Локальные инструменты выравнивания описаны в [alignment.md](alignment.md).
+Их жесты проверяет `tests/browser-alignment.cjs` в общем `tests/run-browser.cjs`.
 `check_ha_schema.py` загружает один закреплённый SHA256 исходник HA 2026.11.2
 и проверяет схему через настоящий декоратор HA и probatio. Дом не используется.
 

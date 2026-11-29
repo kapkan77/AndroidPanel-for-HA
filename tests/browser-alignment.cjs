@@ -1,0 +1,63 @@
+/* Real pointer gestures check snapping, resize handles, cancellation and undo. */
+const assert=require('node:assert/strict');
+module.exports=async function(page,url){
+  let checks=0;const eq=(a,b,message)=>{assert.deepEqual(a,b,message);checks++;};
+  await page.goto(url);await page.waitForFunction(()=>window.devicePreviewReady);await page.locator('#edit').click();
+  const editor=page.locator('hmi-room-panel-editor'),canvas=editor.locator('.canvas');
+  const initial=[{id:'moving',type:'text',x:48,y:72,w:96,h:64,label:'Перемещаемый',font_size:14,visible:true},{id:'reference',type:'text',x:272,y:216,w:112,h:80,label:'Опора',font_size:14,visible:true},{id:'hidden',type:'shape',x:160,y:380,w:80,h:64,visible:false}];
+  const reset=async()=>editor.evaluate((e,widgets)=>{e.draft.panel_width=480;e.draft.panel_height=480;e.draft.widgets=JSON.parse(JSON.stringify(widgets));e.editPage='main';e.selected='moving';e.history=[];e.future=[];e.pendingEdit=null;e.pendingInput=null;e.gridSnap=true;e.objectSnap=true;e.showGuides=true;e.snap=8;e.renderSelection();},initial);
+  const geometry=()=>editor.evaluate(e=>{const {x,y,w,h}=e.widget;return {x,y,w,h};});
+  const gesture=async(dx,dy,handle='',hold=false,edge=false)=>{
+    const {start,scale}=await editor.evaluate((e,{handle,edge})=>{
+      const canvas=e.dialog.querySelector('.canvas').getBoundingClientRect(),widget=e.dialog.querySelector('[data-widget-id="moving"]'),box=widget.getBoundingClientRect();let start={x:box.x+box.width/2,y:box.y+box.height/2};
+      if(handle){const marker=widget.querySelector('.resize-handle.'+handle).getBoundingClientRect();start={x:marker.x+marker.width/2,y:marker.y+marker.height/2};}
+      if(edge)start={x:box.right+1,y:box.y+18};return {start,scale:canvas.width/e.draft.panel_width};
+    },{handle,edge});
+    await page.mouse.move(start.x,start.y);await page.mouse.down();await page.mouse.move(start.x+dx*scale,start.y+dy*scale,{steps:6});
+    const result=await geometry();if(!hold)await page.mouse.up();return result;
+  };
+  await reset();eq(await editor.locator('.resize-handle').count(),8,'Eight corner and side handles');
+  eq(await gesture(142,0,'',true),{x:192,y:72,w:96,h:64},'Near panel centre snaps exactly to horizontal centre');
+  eq(await editor.locator('.alignment-guide.x').count(),1,'Vertical centre guide appears');
+  eq(await editor.locator('.alignment-info').textContent().then(t=>t.includes('Центр панели')),true,'Panel alignment hint is visible');
+  eq(await editor.locator('[data-field="x"]').inputValue(),'192','Inspector coordinates update during the drag');
+  await page.mouse.up();eq(await editor.locator('.alignment-guide').count(),0,'Guides disappear after drop');
+  eq(await editor.evaluate(e=>e.history.length),1,'A whole snapped drag is one undo operation');
+  await editor.locator('[data-cmd="undo"]').click();eq((await geometry()).x,48,'Undo restores drag position');await editor.locator('[data-cmd="redo"]').click();eq((await geometry()).x,192,'Redo restores snapped position');
+  await reset();eq((await gesture(0,134)).y,208,'Vertical centring uses canvas height');
+  await reset();eq(await gesture(230,150,'',true),{x:280,y:224,w:96,h:64},'Moving object snaps to both centres of a peer');
+  eq(await editor.locator('.alignment-target').count(),1,'Reference object is highlighted');
+  eq(await editor.locator('.alignment-guide').count(),2,'Both peer alignment axes are shown');await page.mouse.up();
+  await reset();eq((await gesture(222,8)).x,272,'Left edges of different objects align');
+  await reset();await editor.locator('[data-snap-option="objectSnap"]').uncheck();eq(await gesture(17,11),{x:64,y:80,w:96,h:64},'Grid snapping works independently');
+  await reset();await editor.locator('[data-snap-option="objectSnap"]').uncheck();await editor.locator('[data-snap-option="gridSnap"]').uncheck();eq(await gesture(17,11),{x:65,y:83,w:96,h:64},'Both snaps can be disabled');
+  await reset();await page.keyboard.down('Alt');eq(await gesture(142,134,'',true),{x:190,y:206,w:96,h:64},'Alt temporarily bypasses both snaps');eq(await editor.locator('.alignment-guide').count(),0,'Alt hides snap hints');await page.mouse.up();await page.keyboard.up('Alt');
+  await reset();await editor.locator('[data-snap-option="showGuides"]').uncheck();eq((await gesture(142,0)).x,192,'Snapping can remain on with guides hidden');
+  await reset();eq(await gesture(24,0,'e'),{x:48,y:72,w:120,h:64},'East side changes width only');
+  await reset();eq(await gesture(-16,0,'w'),{x:32,y:72,w:112,h:64},'West side preserves the opposite edge');
+  await reset();eq(await gesture(0,-16,'n'),{x:48,y:56,w:96,h:80},'North side changes height only');
+  await reset();eq(await gesture(0,24,'s'),{x:48,y:72,w:96,h:88},'South side changes height only');
+  await reset();eq(await gesture(24,16,'se'),{x:48,y:72,w:120,h:80},'Corner resizing still changes both dimensions');
+  await reset();eq(await gesture(126,0,'e'),{x:48,y:72,w:224,h:64},'Resizing a side snaps to a peer edge');
+  eq(await editor.evaluate(e=>e.history.length),1,'A snapped resize is one undo operation');await editor.locator('[data-cmd="undo"]').click();eq((await geometry()).w,96,'Undo restores width after a snapped resize');
+  await reset();eq(await gesture(16,0,'',false,true),{x:48,y:72,w:112,h:64},'Dragging a side away from its midpoint also resizes');
+  await reset();eq((await gesture(-80,0,'e')).w,32,'Side resizing respects minimum width');
+  await reset();eq(await gesture(400,400),{x:384,y:416,w:96,h:64},'Movement stays inside the panel');
+  await reset();await editor.locator('[data-snap-option="gridSnap"]').uncheck();eq((await gesture(102,0)).x,150,'Hidden elements are not snapping targets');
+  await reset();await gesture(142,0,'',true);await page.keyboard.press('Escape');await page.mouse.up();eq(await geometry(),{x:48,y:72,w:96,h:64},'Escape cancels the active drag');eq(await editor.evaluate(e=>[e.history.length,e.dialog.open]),[0,true],'Cancelling a drag keeps editor open and history intact');
+  await reset();await gesture(142,0,'',true);const id=await editor.evaluate(e=>e.drag.pointerId);await canvas.dispatchEvent('pointercancel',{pointerId:id});await page.mouse.up();eq((await geometry()).x,48,'Pointer cancellation restores the original geometry');
+  await reset();await editor.evaluate(e=>{e.widget.x=49;e.widget.y=73;e.renderSelection();});await editor.locator('[data-widget-id="moving"]').click();eq(await geometry(),{x:49,y:73,w:96,h:64},'Selecting an off-grid object does not move it');
+  await reset();await editor.locator('[data-cmd="center-both"]').click();eq(await geometry(),{x:192,y:208,w:96,h:64},'One-click centring on both panel axes');await editor.locator('[data-cmd="undo"]').click();eq((await geometry()).x,48,'Undo restores explicit centring');
+  await reset();await editor.locator('[data-cmd="center-x"]').click();eq(await geometry(),{x:192,y:72,w:96,h:64},'Horizontal centre command preserves y');
+  await reset();await editor.locator('[data-cmd="center-y"]').click();eq(await geometry(),{x:48,y:208,w:96,h:64},'Vertical centre command preserves x');
+  await reset();await editor.locator('[data-snap-option="gridSnap"]').uncheck();await editor.locator('[data-zoom]').selectOption('1');eq((await gesture(139,0)).x,192,'Six-screen-pixel tolerance at 100 percent');
+  await reset();await editor.locator('[data-snap-option="gridSnap"]').uncheck();await editor.locator('[data-zoom]').selectOption('2');eq((await gesture(139,0)).x,187,'Same logical offset lies outside tolerance when zoomed in');
+  await reset();await editor.evaluate(e=>{e.draft.panel_width=800;e.draft.panel_height=600;e.renderSelection();});await editor.locator('[data-cmd="center-both"]').click();eq(await geometry(),{x:352,y:268,w:96,h:64},'Centring supports non-square custom canvases');
+  await reset();await editor.evaluate(e=>{e.draft.pages=[{id:'second',kind:'screen',title:'Второй экран',widgets:[JSON.parse(JSON.stringify(e.widget))]}];e.editPage='second';e.gridSnap=false;e.renderSelection();});eq((await gesture(230,0)).x,278,'Other pages do not contribute invisible snapping targets');
+  await reset();await editor.evaluate((e,widgets)=>{e.draft.pages=[{id:'popup',kind:'menu',title:'Моё меню',widgets:JSON.parse(JSON.stringify(widgets))}];e.editPage='popup';e.renderSelection();},initial);eq(await gesture(230,150),{x:280,y:224,w:96,h:64},'Custom menus use their own peer alignment');eq(await editor.evaluate(e=>e.draft.widgets[0].x),48,'Editing a menu leaves main-screen geometry untouched');
+  await reset();await editor.evaluate((e,widgets)=>{e.draft.service_menu.widgets=JSON.parse(JSON.stringify(widgets));e.editPage='service';e.renderSelection();},initial);eq((await gesture(142,0)).x,192,'Built-in service menu supports panel alignment');
+  await reset();await editor.locator('[data-snap-option="gridSnap"]').uncheck();await editor.locator('[data-language]').selectOption('en');eq(await editor.locator('[data-snap-option="gridSnap"]').isChecked(),false,'Editor snap preferences survive language switching');
+  eq(await editor.locator('.snap-options').textContent().then(t=>t.includes('Snap to objects')),true,'New tools are localised');
+  await editor.locator('[data-cmd="cancel"]').click();
+  return {checks};
+};
