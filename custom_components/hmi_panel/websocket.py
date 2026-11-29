@@ -15,7 +15,7 @@ _LOGGER = logging.getLogger(__name__)
 
 @websocket_api.websocket_command({
     probatio.Required("type"): "hmi_panel/manage_panel",
-    probatio.Required("action"): probatio.In(("list", "probe", "install")),
+    probatio.Required("action"): probatio.In(("list", "save", "probe", "install")),
     probatio.Optional("host"): str,
     probatio.Optional("port"): probatio.All(int, probatio.Range(min=1, max=65535)),
     probatio.Optional("url"): str,
@@ -35,7 +35,7 @@ async def async_manage_panel(hass, connection, msg):
         connection.send_error(msg["id"], "not_loaded", "Сначала добавьте интеграцию Home Panel в «Устройства и службы».")
         return
     allowed = {"id", "type", "action", "host", "port", "url", "name", "full_kiosk", "probe_token"}
-    if set(msg) - allowed or msg.get("action") not in ("list", "probe", "install"):
+    if set(msg) - allowed or msg.get("action") not in ("list", "save", "probe", "install"):
         connection.send_error(msg["id"], "invalid_format", "Неизвестные поля или действие запроса.")
         return
     if "manager" not in state:
@@ -46,6 +46,10 @@ async def async_manage_panel(hass, connection, msg):
     try:
         if msg["action"] == "list":
             result = {"ok": True, "panels": await manager.async_list()}
+        elif msg["action"] == "save":
+            result = await manager.async_save(msg.get("host"), msg.get("port", 5555),
+                                              msg.get("url"), msg.get("name", "Панель"),
+                                              msg.get("full_kiosk", True))
         elif msg["action"] == "probe":
             result = await manager.async_probe(msg.get("host"), msg.get("port", 5555), user.id)
         else:

@@ -34,15 +34,18 @@ def check():
         raise AssertionError("HA selected its empty-command fast path: payloads would be rejected")
     base = {"id": 67, "type": "hmi_panel/manage_panel"}
     good = [{**base, "action": "list"},
+            {**base, "action": "save", "host": "192.0.2.10", "port": 5555,
+             "url": "http://ha.example/panel", "name": "Panel", "full_kiosk": False},
             {**base, "action": "probe", "host": "192.0.2.10", "port": 5555},
             {**base, "action": "install", "host": "192.0.2.10", "port": 5555,
              "url": "http://ha.example/panel", "name": "Panel", "full_kiosk": True, "probe_token": "one-use-ticket"}]
     for payload in good:
         assert schema(payload) == payload
-    bad = [{**base}, {**base, "action": "shell"}, {**good[1], "port": "5555"},
-           {**good[1], "port": 0}, {**good[1], "port": 65536}, {**good[1], "host": 123},
-           {**good[2], "pin": "0000"}, {**good[2], "password": "example"},
-           {**good[2], "full_kiosk": "true"}, {**good[2], "command": "reboot"}]
+    bad = [{**base}, {**base, "action": "shell"}, {**good[2], "port": "5555"},
+           {**good[2], "port": 0}, {**good[2], "port": 65536}, {**good[2], "host": 123},
+           {**good[3], "pin": "0000"}, {**good[3], "password": "example"},
+           {**good[3], "full_kiosk": "true"}, {**good[3], "command": "reboot"},
+           {**good[1], "password": "example"}, {**good[1], "full_kiosk": "false"}]
     for payload in bad:
         try:
             schema(payload)

@@ -21,7 +21,7 @@
   /* @grid-alarm */
   /* @grid-provisioner */
   class HmiRoomPanel extends HTMLElement {
-    static get version(){return '0.5.0';}
+    static get version(){return '0.5.1';}
     constructor() {
       super(); this.attachShadow({mode:'open'}); this.lastTouch=Date.now(); this.clockPreview=false; this.clockShown=false; this.busy=false;
       this.onNativeAdmin=()=>this.open('settings'); this.onNativeState=()=>this.refreshNativeState();

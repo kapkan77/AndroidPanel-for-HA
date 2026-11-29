@@ -209,6 +209,33 @@ class PanelManager:
         data = await self.store.async_load() or {}
         return data.get("panels", [])
 
+    async def _save_record(self, record):
+        records = [dict(existing) for existing in await self.async_list()]
+        for index, existing in enumerate(records):
+            if (existing["host"], existing["port"]) == (record["host"], record["port"]):
+                record = {**existing, **record}
+                records[index] = record
+                break
+        else:
+            records.append(record)
+        await self.store.async_save({"panels": records})
+        return record
+
+    async def async_save(self, host, port, url, name, full_kiosk):
+        """Save a profile without connecting to Android or granting an install ticket."""
+        host, port = validate_address(host, port)
+        url = validate_url(url)
+        if not isinstance(full_kiosk, bool) or not isinstance(name, str) or not name.strip() or len(name) > 80:
+            raise ProvisionError("invalid_request", "Укажите название панели и корректный режим киоска.")
+        async with self.lock:
+            try:
+                record = await self._save_record({"host": host, "port": port, "url": url,
+                                                 "name": name.strip(), "full_kiosk": full_kiosk,
+                                                 "updated_at": int(time.time())})
+            except Exception as err:
+                raise ProvisionError("save_failed", "Не удалось сохранить настройки панели в HA. Попробуйте ещё раз.") from err
+        return {"ok": True, "panel": record}
+
     async def _connect(self, host, port):
         try:
             return await self.executor(self.client_factory, host, port, self.key_path)
@@ -261,12 +288,10 @@ class PanelManager:
                 result = await self.executor(install_on_device, client, url, full_kiosk, ticket["identity"])
             finally:
                 await self._close(client)
-            records = await self.async_list()
-            records = [record for record in records if (record["host"], record["port"]) != (host, port)]
-            records.append({"host": host, "port": port, "url": url, "name": name,
-                            "version": result["version"], "installed_at": int(time.time())})
             try:
-                await self.store.async_save({"panels": records})
+                await self._save_record({"host": host, "port": port, "url": url, "name": name,
+                                         "full_kiosk": full_kiosk, "version": result["version"],
+                                         "installed_at": int(time.time())})
             except Exception:
                 result["storage_warning"] = "Приложение установлено, но список панелей не удалось сохранить в HA. Повторная установка не требуется."
             return result

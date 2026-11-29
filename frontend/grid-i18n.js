@@ -1,5 +1,13 @@
   // Only application-owned messages enter this catalogue; entity names and user text do not.
   const EN_MESSAGES = {
+  "Сохранить настройки": "Save settings",
+  "Сохраняю настройки панели…": "Saving panel settings…",
+  "Сохранение настроек в HA не устанавливает приложение и не меняет Android.": "Saving settings in HA does not install the app or change Android.",
+  "Введённые поля запоминаются в этом браузере.": "Entered values are remembered in this browser.",
+  "Браузер не сохранил черновик. Используйте «Сохранить настройки».": "The browser could not remember the draft. Use Save settings.",
+  "Настройки сохранены в HA. Для применения на Android нажмите «Установить приложение и киоск».": "Settings saved in HA. To apply them on Android, click Install app & kiosk.",
+  "Не удалось сохранить настройки панели в HA. Попробуйте ещё раз.": "Could not save the panel settings in HA. Try again.",
+  "Укажите название панели и корректный режим киоска.": "Enter a panel name and a valid kiosk mode.",
   "Отменить постановку": "Cancel arming",
   "Отпуск": "Vacation",
   "Особый": "Custom",

@@ -114,7 +114,7 @@ class ProvisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("dpm set-device-owner local.home.hmi/.PanelAdmin", commands)
         self.assertEqual(commands[-1], "rm -f " + provision.REMOTE_APK)
         record = self.store.async_save.call_args.args[0]["panels"][0]
-        self.assertEqual(set(record), {"host", "port", "url", "name", "version", "installed_at"})
+        self.assertEqual(set(record), {"host", "port", "url", "name", "full_kiosk", "version", "installed_at"})
         self.assertTrue(all(client.closed for client in self.clients))
 
     async def test_ticket_cannot_be_replayed(self):
@@ -181,6 +181,74 @@ class ProvisionTests(unittest.IsolatedAsyncioTestCase):
         result = await self.install((await self.probe())["probe_token"])
         self.assertTrue(result["ok"])
         self.assertIn("storage_warning", result)
+
+    async def test_save_profile_without_connecting_or_authorizing_install(self):
+        result = await self.manager.async_save("192.0.2.10", 5555, "https://ha.example/panels/one", " First ", False)
+        self.assertEqual(result["panel"]["name"], "First")
+        self.assertFalse(result["panel"]["full_kiosk"])
+        self.assertNotIn("installed_at", result["panel"])
+        self.assertNotIn("version", result["panel"])
+        self.assertFalse(self.clients)
+        self.assertFalse(self.manager.tickets)
+        self.store.async_load.return_value = self.store.async_save.call_args.args[0]
+        restarted = provision.PanelManager(self.manager.executor, self.store, Path("unused-key"), Mock())
+        self.assertEqual(await restarted.async_list(), [result["panel"]])
+
+    async def test_save_second_profile_and_edit_preserve_first_install_metadata(self):
+        first = {"host": "192.0.2.10", "port": 5555, "url": "https://ha.example/old",
+                 "name": "First", "version": "1.3.0", "installed_at": 100}
+        self.store.async_load.return_value = {"panels": [first]}
+        await self.manager.async_save("192.0.2.11", 5556, "https://ha.example/second", "Second", False)
+        self.store.async_load.return_value = self.store.async_save.call_args.args[0]
+        result = await self.manager.async_save("192.0.2.10", 5555, "https://ha.example/new", "Renamed", True)
+        records = self.store.async_save.call_args.args[0]["panels"]
+        self.assertEqual(len(records), 2)
+        self.assertEqual(records[1]["name"], "Second")
+        self.assertFalse(records[1]["full_kiosk"])
+        self.assertEqual((result["panel"]["version"], result["panel"]["installed_at"]), ("1.3.0", 100))
+        self.assertEqual(result["panel"]["url"], "https://ha.example/new")
+        self.assertFalse(self.clients)
+
+    async def test_save_rejects_credentials_tokens_and_invalid_settings(self):
+        base = ("192.0.2.10", 5555, "https://ha.example/panel", "First", True)
+        for index, bad in ((0, "8.8.8.8"), (1, True), (2, "https://user:password@ha.example/"),
+                           (2, "https://ha.example/?access_token=example"), (3, " "), (3, "x"*81), (4, "true")):
+            values = list(base)
+            values[index] = bad
+            with self.assertRaises(provision.ProvisionError):
+                await self.manager.async_save(*values)
+        self.store.async_save.assert_not_called()
+        self.assertFalse(self.clients)
+
+    async def test_save_failure_is_reported_and_does_not_mutate_loaded_profiles(self):
+        previous = {"panels": [{"host": "192.0.2.10", "port": 5555, "name": "Before", "url": "https://ha.example/"}]}
+        self.store.async_load.return_value = previous
+        self.store.async_save.side_effect = OSError("read-only")
+        with self.assertRaises(provision.ProvisionError) as caught:
+            await self.manager.async_save("192.0.2.10", 5555, "https://ha.example/new", "After", True)
+        self.assertEqual(caught.exception.code, "save_failed")
+        self.assertEqual(previous["panels"][0]["name"], "Before")
+        self.assertFalse(self.clients)
+
+    async def test_save_handler_admin_only_and_disabled_integration(self):
+        connection = types.SimpleNamespace(user=types.SimpleNamespace(is_admin=False), send_error=Mock(), send_result=Mock())
+        hass = types.SimpleNamespace(data={"hmi_panel": {"enabled": True}})
+        await async_manage_panel(hass, connection, {"id": 1, "action": "save"})
+        self.assertEqual(connection.send_error.call_args.args[1], "unauthorized")
+        self.assertNotIn("manager", hass.data["hmi_panel"])
+        connection.user = types.SimpleNamespace(is_admin=True, id="admin")
+        hass.data["hmi_panel"]["enabled"] = False
+        await async_manage_panel(hass, connection, {"id": 2, "action": "save"})
+        self.assertEqual(connection.send_error.call_args.args[1], "not_loaded")
+
+    async def test_save_handler_passes_only_profile_fields(self):
+        manager = types.SimpleNamespace(async_save=AsyncMock(return_value={"ok": True}))
+        hass = types.SimpleNamespace(data={"hmi_panel": {"enabled": True, "manager": manager}})
+        connection = types.SimpleNamespace(user=types.SimpleNamespace(is_admin=True, id="admin"), send_error=Mock(), send_result=Mock())
+        await async_manage_panel(hass, connection, {"id": 1, "action": "save", "host": "192.0.2.10",
+                                                  "url": "https://ha.example/panel", "name": "First", "full_kiosk": False})
+        manager.async_save.assert_awaited_once_with("192.0.2.10", 5555, "https://ha.example/panel", "First", False)
+        connection.send_result.assert_called_once_with(1, {"ok": True})
 
     async def test_url_shell_characters_stay_one_argument(self):
         url = "https://ha.example/a';touch-file"

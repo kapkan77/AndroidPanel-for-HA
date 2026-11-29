@@ -15,6 +15,14 @@
   }
     // Only application-owned messages enter this catalogue; entity names and user text do not.
   const EN_MESSAGES = {
+  "Сохранить настройки": "Save settings",
+  "Сохраняю настройки панели…": "Saving panel settings…",
+  "Сохранение настроек в HA не устанавливает приложение и не меняет Android.": "Saving settings in HA does not install the app or change Android.",
+  "Введённые поля запоминаются в этом браузере.": "Entered values are remembered in this browser.",
+  "Браузер не сохранил черновик. Используйте «Сохранить настройки».": "The browser could not remember the draft. Use Save settings.",
+  "Настройки сохранены в HA. Для применения на Android нажмите «Установить приложение и киоск».": "Settings saved in HA. To apply them on Android, click Install app & kiosk.",
+  "Не удалось сохранить настройки панели в HA. Попробуйте ещё раз.": "Could not save the panel settings in HA. Try again.",
+  "Укажите название панели и корректный режим киоска.": "Enter a panel name and a valid kiosk mode.",
   "Отменить постановку": "Cancel arming",
   "Отпуск": "Vacation",
   "Особый": "Custom",
@@ -1018,20 +1026,37 @@
     const dialog=document.createElement('dialog');dialog.className='android-setup';editor.provisionDialog=dialog;
     dialog.innerHTML=`<style>${PROVISION_CSS}</style><div class="setup-head"><strong>${esc(t("Android-панель"))}</strong><button data-setup-close>${esc(t("Закрыть"))}</button></div><div class="setup-body"><p>${esc(t("Проверка подключится к указанному IP по ADB и прочитает сведения об Android. Установка начнётся только отдельной кнопкой."))}</p><label class="field">${esc(t("Сохранённые панели"))}<select data-saved><option value="">${esc(t("Новая панель"))}</option></select></label><label class="field">${esc(t("Название"))}<input data-name maxlength="80" required></label><div class="fields-2"><label class="field">${esc(t("IP панели"))}<input data-host required autocomplete="off" placeholder="${esc(t("IP из настроек Android"))}"></label><label class="field">${esc(t("Порт ADB"))}<input data-port type="number" min="1" max="65535" step="1" value="5555" required></label></div><label class="field">${esc(t("Адрес дашборда на панели"))}<input data-url type="url" required spellcheck="false"></label><label class="check"><input type="checkbox" data-full checked> ${esc(t("Настроить полный киоск — назначить приложение владельцем устройства"))}</label><p class="hint">${esc(t("Это выделенная Android-панель с включённой отладкой по сети. Если Android попросит разрешить подключение, подтвердите его на самой панели. Режим Wireless debugging с кодом сопряжения пока не поддерживается."))}</p><div class="setup-info" data-device hidden></div><div class="setup-actions"><button data-probe>${esc(t("Проверить подключение"))}</button><button data-install class="primary" disabled>${esc(t("Установить приложение и киоск"))}</button></div><div data-result role="status" aria-live="polite"></div><details><summary>${esc(t("Что изменит установка"))}</summary><ol><li>${esc(t("Проверит, что по IP находится то же устройство и Android не старше требований приложения."))}</li><li>${esc(t("Скопирует APK из интеграции и установит его с сохранением данных."))}</li><li>${esc(t("По выбранному флажку назначит приложение владельцем устройства, если это разрешает Android."))}</li><li>${esc(t("Передаст адрес дашборда и запросит включение защиты; запустит приложение."))}</li><li>${esc(t("Удалит временный APK и сохранит IP, название и адрес в настройках интеграции."))}</li></ol><p>${esc(t("PIN создаётся на панели при первом запуске. Вход в HA — там же. Мастер не удаляет учётные записи, не выполняет сброс, не меняет существующий PIN и не отключает отладку. Установка приложения не отменяется стрелками редактора макета."))}</p></details></div>`;
     editor.shadowRoot.append(dialog);dialog.showModal();
-    const q=s=>dialog.querySelector(s);let busy=false,probe=null,saved=[];
+    const q=s=>dialog.querySelector(s);let busy=false,probe=null,saved=[],selectedKey='',touched=false,dirty=false;
     q('[data-name]').value=editor.draft?.room||editor._config?.room||t("Панель");
     const current=new URL(window.location.href);current.search='';current.hash='';q('[data-url]').value=current.href;
     const admin=!!editor._hass?.user?.is_admin;
     const message=text=>q('[data-result]').textContent=text;
-    function buttons(){q('[data-probe]').disabled=busy||!admin;q('[data-install]').disabled=busy||!admin||!probe||probe.device.sdk<26;q('[data-setup-close]').disabled=busy;dialog.querySelectorAll('input,select').forEach(input=>input.disabled=busy||!admin);}
+    const defaults={name:q('[data-name]').value,host:'',port:5555,url:current.href,full_kiosk:true};
+    const draftKey='hmi_panel.android_setup.v1:'+String(editor._hass?.user?.id||'')+':'+current.pathname;
+    const panelKey=p=>p.host+'|'+p.port;
+    const fields=()=>({name:q('[data-name]').value.trim(),host:q('[data-host]').value.trim(),port:Number(q('[data-port]').value),url:q('[data-url]').value.trim(),full_kiosk:q('[data-full]').checked});
+    function safeDraftUrl(value){try{const u=new URL(value);return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password&&!/\s/.test(value)&&![...u.searchParams.keys()].some(k=>['auth','token','access_token','password','code'].includes(k.toLowerCase()));}catch(_){return false;}}
+    function fill(p){q('[data-name]').value=p.name??defaults.name;q('[data-host]').value=p.host??'';q('[data-port]').value=p.port??5555;q('[data-url]').value=p.url??defaults.url;q('[data-full]').checked=p.full_kiosk!==false;}
+    function remember(){if(!admin)return;const p=fields();p.name=p.name.slice(0,80);p.host=/^[\da-fA-F:.]{0,64}$/.test(p.host)?p.host:'';if(!safeDraftUrl(p.url))p.url='';try{localStorage.setItem(draftKey,JSON.stringify({...p,selectedKey,dirty}));q('[data-draft-status]').textContent=t('Введённые поля запоминаются в этом браузере.');}catch(_){q('[data-draft-status]').textContent=t('Браузер не сохранил черновик. Используйте «Сохранить настройки».');}}
+    let restored=false;
+    if(admin)try{const p=JSON.parse(localStorage.getItem(draftKey));if(p&&typeof p.name==='string'&&typeof p.host==='string'&&typeof p.url==='string'&&(p.url===''||safeDraftUrl(p.url))){fill(p);selectedKey=typeof p.selectedKey==='string'?p.selectedKey:'';dirty=p.dirty!==false;restored=true;}}catch(_){}
+    const saveButton=document.createElement('button');saveButton.dataset.savePanel='';saveButton.textContent=t('Сохранить настройки');q('.setup-actions').prepend(saveButton);
+    const hint=document.createElement('p');hint.className='hint';hint.dataset.draftStatus='';hint.textContent=t('Сохранение настроек в HA не устанавливает приложение и не меняет Android.');q('.setup-actions').after(hint);
+    function buttons(){saveButton.disabled=busy||!admin;q('[data-probe]').disabled=busy||!admin;q('[data-install]').disabled=busy||!admin||!probe||probe.device.sdk<26;q('[data-setup-close]').disabled=busy;dialog.querySelectorAll('input,select').forEach(input=>input.disabled=busy||!admin);}
     function resetProbe(){probe=null;q('[data-device]').hidden=true;buttons();}
     function showResult(result){message([t(result.message||''),...(result.steps||[]).map(step=>'✓ '+t(step)),t(result.storage_warning||'')].filter(Boolean).join('\n'));}
     async function call(action,data={}){if(!editor._hass?.callWS)throw Error(t("Нужна установленная и включённая интеграция Home Panel."));return editor._hass.callWS({type:'hmi_panel/manage_panel',action,...data});}
-    async function loadSaved(){try{const result=await call('list');if(!dialog.isConnected)return;saved=result.panels||[];q('[data-saved]').innerHTML=ownedHtml("<option value=\"\">Новая панель</option>",key=>t(key))+saved.map((p,i)=>`<option value="${i}">${esc(p.name||t("Панель"))} · ${esc(p.host)}</option>`).join('');}catch(error){if(!busy)message(t("Мастер доступен после установки и включения интеграции Home Panel. ")+(error.message||''));}}
-    q('[data-saved]').onchange=e=>{const item=saved[Number(e.target.value)];if(e.target.value!==''&&item){q('[data-host]').value=item.host;q('[data-port]').value=item.port;q('[data-url]').value=item.url;q('[data-name]').value=item.name;}resetProbe();};
-    q('[data-host]').oninput=resetProbe;q('[data-port]').oninput=resetProbe;
-    q('[data-setup-close]').onclick=()=>{if(!busy){dialog.close();dialog.remove();editor.provisionDialog=null;}};
+    async function loadSaved(preferKey){try{const result=await call('list');if(!dialog.isConnected)return;if(!result.ok)throw Error(result.message||'');saved=result.panels||[];if(preferKey!==undefined)selectedKey=preferKey;if(!restored&&!touched&&preferKey===undefined){const matches=saved.filter(p=>p.url===current.href);if(matches.length===1)selectedKey=panelKey(matches[0]);}q('[data-saved]').innerHTML=ownedHtml("<option value=\"\">Новая панель</option>",key=>t(key))+saved.map(p=>`<option value="${esc(panelKey(p))}">${esc(p.name||t("Панель"))} · ${esc(p.host)}</option>`).join('');const item=saved.find(p=>panelKey(p)===selectedKey);q('[data-saved]').value=item?selectedKey:'';if(item&&!touched&&!dirty)fill(item);remember();}catch(error){if(!busy)message(t("Мастер доступен после установки и включения интеграции Home Panel. ")+(error.message||''));}}
+    q('[data-saved]').onchange=e=>{selectedKey=e.target.value;const item=saved.find(p=>panelKey(p)===selectedKey);fill(item||defaults);touched=true;dirty=!item;resetProbe();remember();};
+    for(const selector of ['[data-name]','[data-host]','[data-port]','[data-url]','[data-full]'])q(selector).addEventListener('input',()=>{touched=true;dirty=true;if(selector==='[data-host]'||selector==='[data-port]')resetProbe();remember();});
+    q('[data-setup-close]').onclick=()=>{if(!busy){remember();dialog.close();dialog.remove();editor.provisionDialog=null;}};
     dialog.addEventListener('cancel',e=>{e.preventDefault();q('[data-setup-close]').click();});
+    saveButton.onclick=async()=>{
+      if(!['[data-name]','[data-host]','[data-port]','[data-url]'].every(s=>q(s).reportValidity()))return;
+      busy=true;buttons();message(t('Сохраняю настройки панели…'));
+      try{const result=await call('save',fields());if(!dialog.isConnected)return;if(!result.ok){showResult(result);return;}selectedKey=panelKey(result.panel);fill(result.panel);dirty=false;remember();await loadSaved(selectedKey);message(t('Настройки сохранены в HA. Для применения на Android нажмите «Установить приложение и киоск».'));}
+      catch(error){message(t('Не удалось сохранить настройки панели в HA. Попробуйте ещё раз.')+' '+(error.message||''));}finally{busy=false;buttons();}
+    };
     q('[data-probe]').onclick=async()=>{
       if(!q('[data-host]').reportValidity()||!q('[data-port]').reportValidity())return;
       busy=true;probe=null;buttons();message(t("Подключаюсь к Android. При запросе подтвердите отладку на панели…"));
@@ -1041,7 +1066,7 @@
     q('[data-install]').onclick=async()=>{
       if(!probe||!q('[data-url]').reportValidity()||!q('[data-name]').reportValidity())return;
       const token=probe.probe_token;probe=null;busy=true;buttons();message(t("Устанавливаю приложение. Дождитесь результата; закрытие страницы не прервёт начатую установку."));
-      try{const result=await call('install',{host:q('[data-host]').value.trim(),port:Number(q('[data-port]').value),url:q('[data-url]').value.trim(),name:q('[data-name]').value.trim(),full_kiosk:q('[data-full]').checked,probe_token:token});if(!dialog.isConnected)return;showResult(result);if(result.ok){message(q('[data-result]').textContent+'\n\n'+(result.pin_needed?t("На панели создайте PIN из 4 цифр, затем войдите в HA."):t("Прежний PIN сохранён. Проверьте открытый экран на панели."))+t("\nПосле настройки проверьте автозапуск перезагрузкой панели."));await loadSaved();}}
+      try{const result=await call('install',{...fields(),probe_token:token});if(!dialog.isConnected)return;showResult(result);if(result.ok){selectedKey=panelKey(fields());dirty=!!result.storage_warning;remember();message(q('[data-result]').textContent+'\n\n'+(result.pin_needed?t("На панели создайте PIN из 4 цифр, затем войдите в HA."):t("Прежний PIN сохранён. Проверьте открытый экран на панели."))+t("\nПосле настройки проверьте автозапуск перезагрузкой панели."));await loadSaved(selectedKey);}}
       catch(error){message(t("HA не вернул результат. Приложение могло установиться частично. Сначала выполните проверку подключения."));}finally{busy=false;buttons();}
     };
     buttons();if(admin)loadSaved();else message(t("Настройка Android-панелей доступна только администратору Home Assistant."));
@@ -1049,7 +1074,7 @@
   const PROVISION_CSS=`.android-setup{color-scheme:dark;background:#17212b;color:#edf2f7;border:1px solid #526273;border-radius:16px;width:min(760px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;font:15px/1.6 system-ui,sans-serif}.android-setup::backdrop{background:#060b13cc}.setup-head{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid #394754}.setup-head strong{font-size:21px}.setup-body{padding:12px 20px 24px}.setup-body>p{margin:8px 0 20px}.setup-actions{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0}.setup-info{overflow-wrap:anywhere;background:#101820;border:1px solid #435363;border-radius:10px;padding:14px}.setup-info p{margin:5px 0}.setup-body [data-result]{white-space:pre-wrap;overflow-wrap:anywhere;color:#f4c393;margin:16px 0}.setup-body details{border-top:1px solid #394754;padding-top:14px;color:#b6c6d6;font-size:13px}.setup-body summary{cursor:pointer;font-size:14px}.android-setup .field{display:flex;flex-direction:column;gap:6px;margin:12px 0;color:#c4d2e0}.android-setup input,.android-setup select{background:#101820;color:#edf2f7;border:1px solid #526273;border-radius:7px;padding:10px;font:inherit;min-width:0;width:100%}.android-setup input[type=checkbox]{width:auto}.android-setup button{font:inherit;border:1px solid #526273;background:#263544;color:#edf2f7;border-radius:8px;padding:10px 14px;cursor:pointer}.android-setup button:disabled{opacity:.4;cursor:default}.android-setup .primary{background:#f4b679;color:#211b14;border-color:#f4b679}.android-setup .check{display:flex;gap:10px;align-items:flex-start;margin:16px 0}.android-setup .hint{font-size:13px;color:#9fb2c6}.android-setup .fields-2{display:grid;grid-template-columns:2fr 1fr;gap:12px}.android-trigger{font-size:12px!important}@media(max-width:760px){.android-setup{width:calc(100vw - 12px);max-height:calc(100dvh - 12px)}.android-setup .setup-actions button{width:100%}.topbar{flex-wrap:wrap}}`;
 
   class HmiRoomPanel extends HTMLElement {
-    static get version(){return '0.5.0';}
+    static get version(){return '0.5.1';}
     constructor() {
       super(); this.attachShadow({mode:'open'}); this.lastTouch=Date.now(); this.clockPreview=false; this.clockShown=false; this.busy=false;
       this.onNativeAdmin=()=>this.open('settings'); this.onNativeState=()=>this.refreshNativeState();
