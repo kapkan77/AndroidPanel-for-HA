@@ -3,7 +3,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 source = (ROOT / "frontend/room-runtime.js").read_text(encoding="utf-8")
-for part in ("grid-i18n", "grid-core", "grid-align", "grid-templates", "grid-device-controls", "grid-provisioner", "grid-editor"):
+for part in ("grid-i18n", "grid-core", "grid-align", "grid-templates", "grid-device-controls", "grid-alarm", "grid-provisioner", "grid-editor"):
     marker = "/* @" + part + " */"
     if source.count(marker) != 1:
         raise RuntimeError(f"Expected one {marker}")

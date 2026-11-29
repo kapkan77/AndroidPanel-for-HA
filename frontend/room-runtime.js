@@ -18,9 +18,10 @@
   /* @grid-align */
   /* @grid-templates */
   /* @grid-device-controls */
+  /* @grid-alarm */
   /* @grid-provisioner */
   class HmiRoomPanel extends HTMLElement {
-    static get version(){return '0.4.1';}
+    static get version(){return '0.5.0';}
     constructor() {
       super(); this.attachShadow({mode:'open'}); this.lastTouch=Date.now(); this.clockPreview=false; this.clockShown=false; this.busy=false;
       this.onNativeAdmin=()=>this.open('settings'); this.onNativeState=()=>this.refreshNativeState();
@@ -86,7 +87,7 @@
       this.q('[data-humidifier]').addEventListener('click',()=>this.toggle('humidifier','fan'));
       this.q('[data-heat]').addEventListener('click',()=>{const s=this.entity('heating');this.service('climate','set_hvac_mode',{entity_id:this.config.heating,hvac_mode:s?.state==='off'?'heat':'off'});});
       this.all('[data-open]').forEach(b=>b.addEventListener('click',()=>this.open(b.dataset.open)));
-      this.all('[data-close]').forEach(b=>b.addEventListener('click',()=>this.close()));
+      this.all('[data-close]').forEach(b=>b.addEventListener('click',()=>{const back=b.closest('[data-overlay=security]')&&this.alarmReturn;if(back)this.openAlarm(back);else this.close();}));
       this.q('[data-settings]').addEventListener('click',()=>{if(window.HmiKiosk)window.HmiKiosk.requestSettings();else this.open('settings');});
       this.q('[data-child-lock]').addEventListener('change',e=>{if(window.HmiKiosk)window.HmiKiosk.setChildLock(e.target.checked);this.refreshNativeState();});
       this.q('[data-exit]').addEventListener('click',()=>window.HmiKiosk?.exitKiosk());
@@ -131,7 +132,7 @@
       this.all('[data-step], [data-heat]').forEach(b=>b.disabled=this.busy||!isValid(heat));
       this.all('[data-light]').forEach(b=>b.disabled=this.busy||!isValid(light));this.q('[data-humidifier]').disabled=this.busy||!isValid(hum);
       const modes=hum?.attributes.preset_modes||[];const list=this.q('.mode-list');if(list.dataset.modes!==JSON.stringify(modes)){list.textContent='';modes.forEach(value=>{const b=document.createElement('button');b.textContent=({Auto:this.t("Авто"),Low:this.t("Тихо"),Mid:this.t("Средний"),High:this.t("Максимальный")})[value]||value;b.dataset.preset=value;b.addEventListener('click',()=>{this.service('fan','set_preset_mode',{entity_id:this.config.humidifier,preset_mode:value});this.close();});list.append(b);});list.dataset.modes=JSON.stringify(modes);}list.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.preset===mode)));
-      this.renderGrid();this.renderServiceMenu();this.refreshDeviceDetails();if(this.alarmCard)this.alarmCard.hass=this._hass;if(this.securityWidget)this.q('[data-security-title]').textContent=widgetLabel(this.securityWidget,this._hass,this.config);this.refreshAlarmStatus();
+      this.renderGrid();this.renderServiceMenu();this.refreshDeviceDetails();if(this.securityWidget)this.q('[data-security-title]').textContent=widgetLabel(this.securityWidget,this._hass,this.config);this.refreshAlarmStatus();this.refreshAlarmView();
     }
     get currentPage(){return this.config.pages?.find(p=>p.id===this.activePage);}
     get widgets(){return this.currentPage?.widgets||this.config.widgets||[];}
@@ -198,32 +199,6 @@
         else if(['button','input_button'].includes(domain))this.service(domain,'press',{entity_id:w.entity});
       }
     }
-    async openAlarm(w){
-      if(this.preview||!isValid(this._hass?.states[w.entity]))return;this.open('security');this.securityWidget=w;const token=this.securityToken;this.q('[data-security-title]').textContent=widgetLabel(w,this._hass,this.config);const content=this.q('[data-security-content]');content.textContent=this.t("Загрузка…");
-      try{const helpers=await window.loadCardHelpers();if(token!==this.securityToken)return;const card=helpers.createCardElement({type:'alarm-panel',entity:w.entity,states:['arm_home','arm_away','arm_night']});card.hass=this._hass;content.textContent='';content.append(card);this.alarmCard=card;}catch(_){if(token===this.securityToken)content.textContent=this.t("Не удалось открыть сигнализацию. Проверьте подключение.");}
-    }
-    openKeypad(w){
-      if(this.preview)return;this.open('security');this.securityWidget=w;this.q('[data-security-title]').textContent=widgetLabel(w,this._hass,this.config);const box=this.q('[data-security-content]');
-      box.innerHTML=`<div class="pin-entry"><input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="12" autocomplete="off" aria-label="${esc(this.t("Код"))}" placeholder="${esc(this.t("Введите код"))}"><p data-pin-status role="status"></p><div class="pin-pad">${['1','2','3','4','5','6','7','8','9','C','0','⌫'].map(d=>`<button data-digit="${d}">${d}</button>`).join('')}</div><button class="wide" data-pin-submit>${esc(w.entity?.startsWith('alarm_control_panel.')?(this.t(ALARM_ACTIONS[w.alarm_action||'alarm_disarm']?.title||'Снять с охраны')):this.t("Подтвердить"))}</button></div>`;
-      const input=box.querySelector('input');input.oninput=()=>{input.value=input.value.replace(/\D/g,'').slice(0,12);this.lastTouch=Date.now();};
-      box.querySelectorAll('[data-digit]').forEach(b=>b.onclick=()=>{if(input.disabled)return;input.value=b.dataset.digit==='C'?'':b.dataset.digit==='⌫'?input.value.slice(0,-1):(input.value+b.dataset.digit).slice(0,12);this.lastTouch=Date.now();});
-      box.querySelector('[data-pin-submit]').onclick=()=>this.submitPin(w);input.onkeydown=e=>{if(e.key==='Enter')this.submitPin(w);};this.pinTouched=Date.now();
-    }
-    async submitPin(w){
-      if(this.preview)return;const box=this.q('[data-security-content]'),input=box.querySelector('input'),status=box.querySelector('[data-pin-status]');if(!input||input.disabled)return;
-      delete status.dataset.valid;
-      if(!/^(script|alarm_control_panel)\.[a-z0-9_]+$/.test(w.entity||'')){status.textContent=this.t("Выберите сигнализацию или сценарий в конструкторе");return;}
-      if(!/^\d{1,12}$/.test(input.value)){status.textContent=this.t("Введите цифровой код");return;}
-      const alarm=w.entity.startsWith('alarm_control_panel.'),action=Object.hasOwn(ALARM_ACTIONS,w.alarm_action)?w.alarm_action:'alarm_disarm';
-      if(alarm&&!isValid(this._hass?.states[w.entity])){input.value='';status.textContent=this.t("Сигнализация недоступна");return;}
-      if(alarm&&this._hass.states[w.entity].state===ALARM_ACTIONS[action].state){input.value='';status.textContent=this.t(ALARM_NAMES[ALARM_ACTIONS[action].state]);return;}
-      const token=this.securityToken,code=input.value;input.value='';input.disabled=true;status.textContent=this.t("Проверка…");
-      try{
-        if(alarm){this.alarmRequest={entity:w.entity,expected:ALARM_ACTIONS[action].state,deadline:Date.now()+30000,token};status.textContent=this.t("Ожидание состояния сигнализации…");await this._hass.callService('alarm_control_panel',action,{entity_id:w.entity,code});if(token!==this.securityToken)return;this.refreshAlarmStatus();return;}
-        const result=await this._hass.callWS({type:'call_service',domain:'script',service:w.entity.split('.')[1],service_data:{code},return_response:true});if(token!==this.securityToken)return;const valid=result?.response?.valid;if(typeof valid!=='boolean')throw new Error('response_format');status.textContent=valid?this.t("Код принят"):this.t("Неверный код");status.dataset.valid=String(valid);
-      }catch(e){if(token!==this.securityToken)return;this.alarmRequest=null;status.textContent=e.message==='response_format'?this.t("Сценарий должен вернуть valid: true или valid: false"):this.t("Не удалось проверить код или выполнить команду");}finally{if(token===this.securityToken&&!this.alarmRequest)input.disabled=false;}
-    }
-    refreshAlarmStatus(){const r=this.alarmRequest;if(!r||r.token!==this.securityToken)return;const status=this.q('[data-pin-status]'),input=this.q('.pin-entry input');if(!status||!input)return;const state=this._hass?.states[r.entity]?.state;if(state===r.expected){status.textContent=ALARM_NAMES[state]?this.t(ALARM_NAMES[state]):state;status.dataset.valid='true';this.alarmRequest=null;input.disabled=false;}else if(Date.now()>r.deadline){status.textContent=this.t("Статус не изменился. Проверьте код и связь.");delete status.dataset.valid;this.alarmRequest=null;input.disabled=false;}}
     widgetDetails(w,onlyModes){
       this.open('grid-details');this.deviceDetails={widget:w,onlyModes:!!onlyModes};this.deviceDrafts={};this.refreshDeviceDetails();
     }
@@ -278,7 +253,7 @@
     }
     toggle(key,domain){const e=this.entity(key);if(isValid(e))this.service(domain,e.state==='on'?'turn_off':'turn_on',{entity_id:this.config[key]});}
     adjust(direction){const e=this.entity('heating');if(!isValid(e))return;const a=e.attributes;const current=Number(a.temperature);if(!Number.isFinite(current))return;const value=Math.round(Math.max(Number(a.min_temp??5),Math.min(Number(a.max_temp??35),current+direction*Number(a.target_temp_step||.1)))*10)/10;this.service('climate','set_temperature',{entity_id:this.config.heating,temperature:value});}
-    close(){const settings=this.q('[data-overlay="settings"]');if(!this.preview&&settings&&!settings.hidden){try{window.HmiKiosk?.endAdminSession();}catch(_){}}this.deviceDetails=null;this.deviceDrafts={};this.detailsEditing=null;this.securityToken=(this.securityToken||0)+1;this.alarmCard=null;this.alarmRequest=null;this.securityWidget=null;const security=this.q('[data-security-content]');if(security)security.textContent='';this.all('[data-overlay]').forEach(e=>e.hidden=true);this.lastTouch=Date.now();}
+    close(){const settings=this.q('[data-overlay="settings"]');if(!this.preview&&settings&&!settings.hidden){try{window.HmiKiosk?.endAdminSession();}catch(_){}}this.deviceDetails=null;this.deviceDrafts={};this.detailsEditing=null;this.securityToken=(this.securityToken||0)+1;this.alarmView=null;this.alarmReturn=null;this.alarmMessage='';this.alarmRequest=null;this.securityWidget=null;const security=this.q('[data-security-content]');if(security){security.textContent='';delete security._markup;}this.all('[data-overlay]').forEach(e=>e.hidden=true);this.lastTouch=Date.now();}
     open(name){if(['light','humidifier','modes'].includes(name)){const key=name==='light'?'nightlight':'humidifier';if(this.config[key])return this.widgetDetails({id:key,type:name==='light'?'light':'humidifier',entity:this.config[key],label:''},name==='modes');}this.close();const e=this.q('[data-overlay="'+name+'"]');if(e)e.hidden=false;this.refreshNativeState();}
     refreshNativeState(){
       if(!this.q('[data-child-lock]')||this.preview)return;
@@ -289,7 +264,7 @@
       this.q('.protection').style.opacity=state.owner&&state.locked?'1':'.25';this.q('[data-exit]').hidden=!window.HmiKiosk;
     }
     setClock(visible){if(this.preview)return;if(visible){const idle=this.lastTouch;this.close();this.lastTouch=idle;}this.clockShown=visible;this.q('.clock').hidden=!visible;try{window.HmiKiosk?.setBrightness(visible ? clamp(finite(this.config.night_brightness,4.5),1,100)/100 : clamp(finite(this.config.day_brightness,40),1,100)/100);}catch(_){} }
-    tick(){if(this.preview||!this.config||!this.q('.clock'))return;const now=new Date();this.refreshAlarmStatus();this.refreshDeviceDetails();if(!this.q('[data-overlay="security"]').hidden&&Date.now()-this.lastTouch>45000)this.close();if(this.clockPreview&&Date.now()>this.previewUntil)this.clockPreview=false;const night=inNight(now,this.config.night_start,this.config.night_end,timezoneFor(this.config,this._hass));const show=this.clockPreview||(night&&Date.now()-this.lastTouch>=this.config.idle_seconds*1000);if(show!==this.clockShown)this.setClock(show);this.q('[data-clock]').textContent=new Intl.DateTimeFormat(localeFor(this.config,this._hass),{timeZone:timezoneFor(this.config,this._hass),hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now);this.q('[data-date]').textContent=new Intl.DateTimeFormat(localeFor(this.config,this._hass),{timeZone:timezoneFor(this.config,this._hass),weekday:'long',day:'numeric',month:'long'}).format(now);if(this.widgets.some(w=>w.type==='clock'))this.renderGrid();}
+    tick(){if(this.preview||!this.config||!this.q('.clock'))return;const now=new Date();this.refreshAlarmStatus();this.refreshDeviceDetails();if(!this.alarmRequest&&!this.q('[data-overlay="security"]').hidden&&Date.now()-this.lastTouch>45000)this.close();if(this.clockPreview&&Date.now()>this.previewUntil)this.clockPreview=false;const night=inNight(now,this.config.night_start,this.config.night_end,timezoneFor(this.config,this._hass));const show=this.clockPreview||(night&&Date.now()-this.lastTouch>=this.config.idle_seconds*1000);if(show!==this.clockShown)this.setClock(show);this.q('[data-clock]').textContent=new Intl.DateTimeFormat(localeFor(this.config,this._hass),{timeZone:timezoneFor(this.config,this._hass),hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now);this.q('[data-date]').textContent=new Intl.DateTimeFormat(localeFor(this.config,this._hass),{timeZone:timezoneFor(this.config,this._hass),weekday:'long',day:'numeric',month:'long'}).format(now);if(this.widgets.some(w=>w.type==='clock'))this.renderGrid();}
     notice(text){const e=this.q('.notice');e.textContent=text;e.hidden=false;clearTimeout(this.noticeTimer);this.noticeTimer=setTimeout(()=>e.hidden=true,5000);}
   }
   const CSS=responsiveCss(`
@@ -310,7 +285,9 @@
     @media(max-height:610px){.current-label{display:none}.temperature{font-size:12cqi}.thermostat{gap:.5cqi}}
     .page-dots,.menu-chrome{background:var(--bg);color:var(--text)}.page-dots button.active{background:var(--accent)}.security-overlay{--primary-text-color:var(--text);--secondary-text-color:var(--muted);--ha-card-background:var(--surface);--card-background-color:var(--surface);--ha-color-form-background:var(--bg);--input-fill-color:var(--bg);--mdc-text-field-ink-color:var(--text);--mdc-theme-surface:var(--surface)}.pin-entry input{background:var(--surface);color:var(--text)}.pin-entry p{color:var(--muted)}.pin-entry>[data-pin-submit]{background:var(--accent);color:var(--bg)}
     ${DEVICE_DETAILS_CSS}
+    ${ALARM_UI_CSS}
   `);
+  Object.assign(HmiRoomPanel.prototype,ALARM_UI);
   /* @grid-editor */
   if(!customElements.get(TAG))customElements.define(TAG,HmiRoomPanel);
   window.customCards=window.customCards||[];if(!window.customCards.some(card=>card.type===TAG))window.customCards.push({type:TAG,name:'Панель комнаты',description:'Панель любого размера с визуальным конструктором',preview:true});

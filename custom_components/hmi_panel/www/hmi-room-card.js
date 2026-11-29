@@ -15,6 +15,45 @@
   }
     // Only application-owned messages enter this catalogue; entity names and user text do not.
   const EN_MESSAGES = {
+  "Отменить постановку": "Cancel arming",
+  "Отпуск": "Vacation",
+  "Особый": "Custom",
+  "Охрана на время отъезда": "Protection while you are away",
+  "Охрана с исключением отдельных зон": "Protection with selected zones bypassed",
+  "Охрана: отпуск": "Armed on vacation",
+  "Особая охрана": "Armed with bypass",
+  "Ответ не получен. Проверьте результат в HA.": "No response. Check the result in HA.",
+  "Дома": "Home",
+  "Ушёл": "Away",
+  "Ночь": "Night",
+  "Вы дома": "You are at home",
+  "Никого нет дома": "Nobody is at home",
+  "Ночной режим": "Night mode",
+  "Проверьте связь с Home Assistant": "Check the connection to Home Assistant",
+  "Выберите режим охраны": "Choose an arming mode",
+  "Можно выйти из дома": "You can leave home",
+  "Проверьте дом и снимите охрану": "Check your home and disarm",
+  "Управление охраной": "Alarm controls",
+  "Состояние охраны": "Alarm status",
+  "Режим охраны": "Arming mode",
+  "Дождитесь изменения состояния или снимите охрану": "Wait for the state to change or disarm",
+  "Режимы охраны не включены": "No arming modes are enabled",
+  "Ожидание подтверждения…": "Waiting for confirmation…",
+  "Включить охрану": "Arm alarm",
+  "Потребуется код доступа": "An access code is required",
+  "Подтверждение состояния — от Home Assistant": "State is confirmed by Home Assistant",
+  "Код для этого действия не требуется": "No code is required for this action",
+  "Код доступа": "Access code",
+  "Подтвердите действие": "Confirm the action",
+  "Код проверяет сигнализация": "The alarm validates the code",
+  "Код проверяет сценарий HA": "The HA script validates the code",
+  "Удалить цифру": "Delete digit",
+  "Сброс": "Clear",
+  "Этот режим не поддерживается сигнализацией": "This mode is not supported by the alarm",
+  "Команда не выполнена. Проверьте код и доступ.": "Command failed. Check your code and access.",
+  "Операция прервана. Проверьте состояние в HA.": "The operation was interrupted. Check its state in HA.",
+  "Нет подтверждения. Проверьте код и состояние в HA.": "No confirmation. Check your code and the state in HA.",
+  "Открывает экран управления охраной в стиле панели. Доступные режимы и проверку кода определяет сигнализация HA.": "Opens alarm controls in the panel style. Available modes and code validation are provided by the HA alarm.",
   "+ Добавить параметр": "+ Add control",
   "+ Меню": "+ Menu",
   "+ Экран": "+ Screen",
@@ -621,8 +660,8 @@
     for(const type of REQUIRED_SERVICE_TYPES){const found=list.find(w=>w.type===type);if(found)found.visible=true;else{const added={...defaults.find(w=>w.type===type)};while(list.some(w=>w.id===added.id))added.id+='_system';if(type==='service_pin'){const free=p=>!list.some(w=>w.visible&&w.type!=='shape'&&p.x<w.x+w.w&&p.x+p.w>w.x&&p.y<w.y+w.h&&p.y+p.h>w.y);if(!free(added)){find:for(let y=64;y+added.h<=panelSize(c).height;y+=8)for(let x=16;x+added.w<=panelSize(c).width;x+=8){const candidate={...added,x,y};if(free(candidate)){Object.assign(added,candidate);break find;}}}}list.push(added);}}
     return list;
   }
-  const ALARM_NAMES={disarmed:'Снята с охраны',armed_home:'Охрана: дома',armed_away:'Охрана: никого нет',armed_night:'Ночная охрана',arming:'Постановка на охрану',pending:'Ожидание',triggered:'Тревога',disarming:'Снятие с охраны'};
-  const ALARM_ACTIONS={alarm_disarm:{title:'Снять с охраны',state:'disarmed'},alarm_arm_home:{title:'Охрана: дома',state:'armed_home'},alarm_arm_away:{title:'Охрана: никого нет',state:'armed_away'},alarm_arm_night:{title:'Ночная охрана',state:'armed_night'}};
+  const ALARM_NAMES={disarmed:'Снята с охраны',armed_home:'Охрана: дома',armed_away:'Охрана: никого нет',armed_night:'Ночная охрана',armed_vacation:'Охрана: отпуск',armed_custom_bypass:'Особая охрана',arming:'Постановка на охрану',pending:'Ожидание',triggered:'Тревога',disarming:'Снятие с охраны'};
+  const ALARM_ACTIONS={alarm_disarm:{title:'Снять с охраны',state:'disarmed'},alarm_arm_home:{title:'Охрана: дома',state:'armed_home'},alarm_arm_away:{title:'Охрана: никого нет',state:'armed_away'},alarm_arm_night:{title:'Ночная охрана',state:'armed_night'},alarm_arm_vacation:{title:'Охрана: отпуск',state:'armed_vacation'},alarm_arm_custom_bypass:{title:'Особая охрана',state:'armed_custom_bypass'}};
   function initialWidgets(c) {
     const t=(key,values)=>tr(c,null,key,values);
     return fitBaseWidgets([
@@ -861,6 +900,118 @@
     @media(prefers-reduced-motion:reduce){.detail-switch:after{transition:none}}
   `;
 
+    // These flags are HA's AlarmControlPanelEntityFeature values, not an Alarmo-specific API.
+  const ALARM_MODES=[
+    {action:'alarm_arm_home',feature:1,state:'armed_home',title:'Дома',hint:'Вы дома',icon:'mdi:home-outline'},
+    {action:'alarm_arm_away',feature:2,state:'armed_away',title:'Ушёл',hint:'Никого нет дома',icon:'mdi:shield-lock-outline'},
+    {action:'alarm_arm_night',feature:4,state:'armed_night',title:'Ночь',hint:'Ночной режим',icon:'mdi:weather-night'},
+    {action:'alarm_arm_vacation',feature:32,state:'armed_vacation',title:'Отпуск',hint:'Охрана на время отъезда',icon:'mdi:bag-suitcase-outline'},
+    {action:'alarm_arm_custom_bypass',feature:16,state:'armed_custom_bypass',title:'Особый',hint:'Охрана с исключением отдельных зон',icon:'mdi:shield-edit-outline'}
+  ];
+  const alarmModes=state=>ALARM_MODES.filter(m=>(Number(state?.attributes?.supported_features)||0)&m.feature);
+  const alarmCodeRequired=(state,action)=>action==='alarm_disarm'?!!state?.attributes?.code_format:state?.attributes?.code_arm_required===true||!!state?.attributes?.code_format&&state?.attributes?.code_arm_required!==false;
+  const alarmTransition=(state,expected)=>expected==='disarmed'?state==='disarming':state==='arming';
+  function alarmResponse(promise){let timer;return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('alarm_response_timeout')),30000);})]).finally(()=>clearTimeout(timer));}
+  const ALARM_UI={
+    openAlarm(w){
+      if(this.preview)return;this.open('security');this.securityWidget=w;this.alarmView={widget:w,mode:null};this.alarmMessage='';
+      this.q('[data-security-title]').textContent=widgetLabel(w,this._hass,this.config);this.refreshAlarmView();
+    },
+    refreshAlarmView(){
+      if(!this.alarmView||this.q('[data-overlay="security"]')?.hidden)return;
+      const w=this.alarmView.widget,state=this._hass?.states[w.entity],valid=isValid(state),modes=alarmModes(state),busy=!!this.alarmRequest;
+      const stateChanged=this.alarmView.state!==state?.state,actualMode=modes.find(m=>m.state===state?.state)||modes.find(m=>m.state===this.alarmRequest?.expected);
+      if(stateChanged&&actualMode)this.alarmView.mode=actualMode.action;
+      if(!modes.some(m=>m.action===this.alarmView.mode))this.alarmView.mode=modes.find(m=>m.state===state?.state)?.action||modes.find(m=>m.state==='armed_away')?.action||modes[0]?.action;
+      if(this.alarmView.state!==state?.state&&!busy)this.alarmMessage='';this.alarmView.state=state?.state;
+      const transitioning=['arming','disarming','pending','triggered'].includes(state?.state),armed=valid&&state.state!=='disarmed';
+      const selected=modes.find(m=>m.action===this.alarmView.mode),same=selected?.state===state?.state;
+      const action=armed&&(same||transitioning||!selected)?'alarm_disarm':selected?.action;
+      const canCancel=state?.state==='arming'&&busy&&this.alarmRequest.expected!=='disarmed';
+      const tone=!valid?'offline':state.state==='triggered'||state.state==='pending'?'danger':transitioning?'waiting':armed?'armed':'idle';
+      const status=valid?(ALARM_NAMES[state.state]?this.t(ALARM_NAMES[state.state]):state.state):this.t('Сигнализация недоступна');
+      const hint=!valid?this.t('Проверьте связь с Home Assistant'):state.state==='disarmed'?this.t('Выберите режим охраны'):state.state==='arming'?this.t('Можно выйти из дома'):state.state==='pending'||state.state==='triggered'?this.t('Проверьте дом и снимите охрану'):this.t('Управление охраной');
+      const symbol=tone==='danger'?'mdi:shield-alert-outline':armed?'mdi:shield-lock-outline':'mdi:shield-off-outline';
+      const box=this.q('[data-security-content]');
+      patchMarkup(box,`<div class="alarm-view${modes.length>3?' alarm-many-modes':''}"><section class="alarm-status" data-tone="${tone}" role="status"><div class="alarm-emblem">${widgetIcon(symbol)}</div><div><small>${esc(this.t('Состояние охраны'))}</small><strong>${esc(status)}</strong><span>${esc(hint)}</span></div></section><div class="alarm-mode-list" aria-label="${esc(this.t('Режим охраны'))}">${modes.map(m=>`<button data-alarm-mode="${m.action}" aria-pressed="${m.action===this.alarmView.mode}" ${!valid||busy||transitioning?'disabled':''}>${widgetIcon(m.icon)}<strong>${esc(this.t(m.title))}</strong></button>`).join('')}</div><p class="alarm-description">${esc(transitioning?this.t('Дождитесь изменения состояния или снимите охрану'):selected?this.t(selected.hint):this.t('Режимы охраны не включены'))}</p><div class="alarm-bottom"><p data-alarm-message role="status">${esc(this.alarmMessage||'')}</p><button class="alarm-primary" data-alarm-execute="${action||''}" ${!valid||busy&&!canCancel||!action?'disabled':''}>${widgetIcon(action==='alarm_disarm'?'mdi:shield-off-outline':'mdi:shield-check-outline')}<span>${esc(canCancel?this.t('Отменить постановку'):busy?this.t('Ожидание подтверждения…'):action==='alarm_disarm'?this.t('Снять с охраны'):this.t('Включить охрану'))}</span></button><small>${esc(action&&alarmCodeRequired(state,action)?this.t('Потребуется код доступа'):this.t('Код для этого действия не требуется'))}</small></div></div>`);
+      box.querySelectorAll('[data-alarm-mode]').forEach(b=>b.onclick=()=>{if(this.alarmRequest)return;this.alarmView.mode=b.dataset.alarmMode;this.alarmMessage='';this.lastTouch=Date.now();this.refreshAlarmView();});
+      box.querySelector('[data-alarm-execute]').onclick=e=>this.chooseAlarmAction(e.currentTarget.dataset.alarmExecute);
+    },
+    chooseAlarmAction(action){
+      if(this.preview||!this.alarmView)return;
+      const w=this.alarmView.widget,state=this._hass?.states[w.entity];if(!isValid(state)||!Object.hasOwn(ALARM_ACTIONS,action))return;
+      if(this.alarmRequest){if(action==='alarm_disarm'&&state.state==='arming'&&this.alarmRequest.expected!=='disarmed')this.alarmRequest=null;else return;}
+      if(action!=='alarm_disarm'&&!alarmModes(state).some(m=>m.action===action))return;
+      if(alarmCodeRequired(state,action)){this.openKeypad({...w,alarm_action:action},w);return;}
+      this.sendAlarmAction(w,action);
+    },
+    openKeypad(w,returnTo=null){
+      if(this.preview)return;this.open('security');this.securityWidget=w;this.alarmReturn=returnTo;
+      this.q('[data-security-title]').textContent=widgetLabel(w,this._hass,this.config);
+      const textCode=this._hass?.states[w.entity]?.attributes?.code_format==='text';
+      const action=Object.hasOwn(ALARM_ACTIONS,w.alarm_action)?w.alarm_action:'alarm_disarm',box=this.q('[data-security-content]');
+      box.innerHTML=`<div class="pin-entry alarm-pin"><div class="pin-heading"><span>${widgetIcon('mdi:lock-outline')}</span><div><strong>${esc(this.t('Код доступа'))}</strong><small>${esc(w.entity?.startsWith('alarm_control_panel.')?this.t(ALARM_ACTIONS[action].title):this.t('Подтвердите действие'))}</small></div></div><input type="password" ${textCode?'inputmode="text"':'readonly inputmode="none"'} maxlength="${textCode?64:12}" autocomplete="off" aria-label="${esc(this.t('Код'))}" placeholder="${esc(this.t('Введите код'))}"><p data-pin-status role="status">${esc(this.t(w.entity?.startsWith('script.')?'Код проверяет сценарий HA':'Код проверяет сигнализация'))}</p><div class="pin-pad">${['1','2','3','4','5','6','7','8','9','C','0','⌫'].map(d=>`<button data-digit="${d}" aria-label="${esc(d==='C'?this.t('Очистить'):d==='⌫'?this.t('Удалить цифру'):d)}">${d==='C'?this.t('Сброс'):d}</button>`).join('')}</div><button class="wide" data-pin-submit>${esc(w.entity?.startsWith('alarm_control_panel.')?this.t(ALARM_ACTIONS[action].title):this.t('Подтвердить'))}</button></div>`;
+      const input=box.querySelector('input'),status=box.querySelector('[data-pin-status]');
+      const digit=d=>{if(input.disabled)return;input.value=d==='C'?'':d==='⌫'?input.value.slice(0,-1):(input.value+d).slice(0,textCode?64:12);status.textContent=this.t(w.entity?.startsWith('script.')?'Код проверяет сценарий HA':'Код проверяет сигнализация');delete status.dataset.valid;this.lastTouch=Date.now();this.refreshKeypadControls();};
+      input.oninput=()=>{if(!textCode)input.value=input.value.replace(/\D/g,'').slice(0,12);this.lastTouch=Date.now();this.refreshKeypadControls();};
+      box.querySelectorAll('[data-digit]').forEach(b=>b.onclick=()=>digit(b.dataset.digit));
+      box.querySelector('[data-pin-submit]').onclick=()=>this.submitPin(w);
+      input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();this.submitPin(w);}else if(!textCode&&/^\d$/.test(e.key)){e.preventDefault();digit(e.key);}else if(!textCode&&['Backspace','Delete'].includes(e.key)){e.preventDefault();digit(e.key==='Delete'?'C':'⌫');}};
+      this.pinTouched=Date.now();this.refreshKeypadControls();
+    },
+    refreshKeypadControls(){
+      const box=this.q('.pin-entry'),input=box?.querySelector('input'),submit=box?.querySelector('[data-pin-submit]');if(!input||!submit)return;
+      submit.dataset.readyLabel=submit.dataset.readyLabel||submit.textContent;submit.disabled=input.disabled||!input.value.length;submit.textContent=input.disabled?this.t('Проверка…'):submit.dataset.readyLabel;
+      box.setAttribute('aria-busy',String(input.disabled));box.querySelectorAll('[data-digit]').forEach(b=>b.disabled=input.disabled);
+    },
+    async submitPin(w){
+      if(this.preview)return;const box=this.q('[data-security-content]'),input=box.querySelector('input'),status=box.querySelector('[data-pin-status]');if(!input||input.disabled)return;
+      delete status.dataset.valid;
+      if(!/^(script|alarm_control_panel)\.[a-z0-9_]+$/.test(w.entity||'')){status.textContent=this.t('Выберите сигнализацию или сценарий в конструкторе');return;}
+      const textCode=this._hass?.states[w.entity]?.attributes?.code_format==='text';
+      if(textCode?!input.value||input.value.length>64:!/^\d{1,12}$/.test(input.value)){status.textContent=this.t(textCode?'Введите код':'Введите цифровой код');return;}
+      const code=input.value;input.value='';input.disabled=true;this.refreshKeypadControls();
+      if(w.entity.startsWith('alarm_control_panel.')){await this.sendAlarmAction(w,Object.hasOwn(ALARM_ACTIONS,w.alarm_action)?w.alarm_action:'alarm_disarm',code);return;}
+      const token=this.securityToken;status.textContent=this.t('Проверка…');
+      try{const result=await alarmResponse(this._hass.callWS({type:'call_service',domain:'script',service:w.entity.split('.')[1],service_data:{code},return_response:true}));if(token!==this.securityToken)return;const valid=result?.response?.valid;if(typeof valid!=='boolean')throw new Error('response_format');status.textContent=this.t(valid?'Код принят':'Неверный код');status.dataset.valid=String(valid);}
+      catch(e){if(token===this.securityToken)status.textContent=this.t(e.message==='response_format'?'Сценарий должен вернуть valid: true или valid: false':e.message==='alarm_response_timeout'?'Ответ не получен. Проверьте результат в HA.':'Не удалось проверить код или выполнить команду');}
+      finally{if(token===this.securityToken){input.disabled=false;this.refreshKeypadControls();}}
+    },
+    async sendAlarmAction(w,action,code){
+      if(this.preview||this.alarmRequest||!Object.hasOwn(ALARM_ACTIONS,action))return;
+      const state=this._hass?.states[w.entity],status=this.q('[data-pin-status]'),input=this.q('.pin-entry input');
+      const message=text=>{this.alarmMessage=text;if(status)status.textContent=text;this.refreshAlarmView();};
+      if(!isValid(state)){message(this.t('Сигнализация недоступна'));if(input)input.disabled=false;this.refreshKeypadControls();return;}
+      if(state.state===ALARM_ACTIONS[action].state){message(this.t(ALARM_NAMES[state.state]));if(input)input.disabled=false;this.refreshKeypadControls();return;}
+      if(action!=='alarm_disarm'&&!alarmModes(state).some(m=>m.action===action)){message(this.t('Этот режим не поддерживается сигнализацией'));if(input)input.disabled=false;this.refreshKeypadControls();return;}
+      const token=this.securityToken,request={entity:w.entity,expected:ALARM_ACTIONS[action].state,deadline:Date.now()+30000,token,transition:false};this.alarmRequest=request;
+      if(input)input.disabled=true;this.refreshKeypadControls();message(this.t('Ожидание состояния сигнализации…'));
+      try{await this._hass.callService('alarm_control_panel',action,{entity_id:w.entity,...(code===undefined?{}:{code})});if(token===this.securityToken&&this.alarmRequest===request)this.refreshAlarmStatus();}
+      catch(_){if(token!==this.securityToken||this.alarmRequest!==request)return;this.alarmRequest=null;if(input)input.disabled=false;this.refreshKeypadControls();message(this.t('Команда не выполнена. Проверьте код и доступ.'));}
+    },
+    refreshAlarmStatus(){
+      const r=this.alarmRequest;if(!r||r.token!==this.securityToken)return;
+      const status=this.q('[data-pin-status]'),input=this.q('.pin-entry input'),state=this._hass?.states[r.entity]?.state;
+      let text,valid=false;
+      if(state===r.expected){text=this.t(ALARM_NAMES[state]);valid=true;}
+      else if(alarmTransition(state,r.expected)){r.transition=true;r.deadline=Date.now()+30000;this.lastTouch=Date.now();text=this.t(ALARM_NAMES[state]);}
+      else if(['unknown','unavailable'].includes(state)||!state){text=this.t('Сигнализация недоступна');}
+      else if(r.transition){text=this.t('Операция прервана. Проверьте состояние в HA.');}
+      else if(Date.now()>r.deadline){text=this.t('Нет подтверждения. Проверьте код и состояние в HA.');}
+      if(!text)return;
+      this.alarmMessage=text;if(status){status.textContent=text;if(valid)status.dataset.valid='true';else delete status.dataset.valid;}
+      if(!alarmTransition(state,r.expected)){this.alarmRequest=null;if(input)input.disabled=false;}
+      this.refreshKeypadControls();this.refreshAlarmView();
+    }
+  };
+  const ALARM_UI_CSS=`
+    .security-overlay [data-security-content]{overflow:auto}.alarm-view{min-height:100%;display:flex;flex-direction:column;gap:2.5cqi;padding-top:1cqi}.alarm-status{display:flex;align-items:center;gap:3.5cqi;padding:4cqi 2.5cqi;flex:1;min-height:27cqi}.alarm-emblem{width:15cqi;height:15cqi;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0;background:var(--surface);color:var(--muted)}.alarm-emblem ha-icon{--mdc-icon-size:8cqi}.alarm-status>div:last-child{min-width:0;display:flex;flex-direction:column;gap:1.6cqi}.alarm-status small{font-size:2.6cqi;letter-spacing:.035em}.alarm-status strong{font-size:5.4cqi;line-height:1.15;font-weight:600}.alarm-status span{font-size:3.1cqi;color:var(--muted);line-height:1.4}.alarm-status[data-tone=idle] .alarm-emblem{background:var(--surface);color:var(--text)}.alarm-status[data-tone=armed] .alarm-emblem{background:var(--active);color:var(--accent)}.alarm-status[data-tone=waiting] .alarm-emblem{background:var(--active);color:var(--accent)}.alarm-status[data-tone=danger] .alarm-emblem{background:#5d2028;color:#ffc2c5}
+    .alarm-mode-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2cqi}.alarm-mode-list button{min-width:0;min-height:18cqi;flex-direction:column;gap:1.7cqi;border:1px solid transparent;padding:2.5cqi 1cqi;background:var(--surface);color:var(--muted);border-radius:3cqi}.alarm-mode-list button ha-icon{--mdc-icon-size:6cqi}.alarm-mode-list button strong{font-size:3.6cqi;font-weight:500}.alarm-mode-list button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:var(--active)}.alarm-description{font-size:3cqi;line-height:1.4;margin:0;color:var(--muted);text-align:center;min-height:4.2cqi}.alarm-bottom{display:flex;flex-direction:column;gap:1.8cqi;margin-top:auto;padding-bottom:.5cqi;text-align:center}.alarm-bottom p{margin:0;min-height:4cqi;font-size:2.9cqi;line-height:1.3;color:var(--muted)}.alarm-primary{width:100%;min-height:12cqi;padding:2cqi 3cqi;font-size:4cqi;font-weight:600;background:var(--accent);color:var(--bg)}.alarm-primary ha-icon{--mdc-icon-size:5cqi}.alarm-bottom>small{font-size:2.6cqi}
+    .pin-entry.alarm-pin{padding:1.5cqi 1cqi .5cqi;gap:1.8cqi;height:100%;min-height:75cqi}.pin-heading{display:flex;align-items:center;gap:2.5cqi;width:100%;margin-bottom:1cqi}.pin-heading>span{display:flex;align-items:center;justify-content:center;width:10cqi;height:10cqi;background:var(--surface);border-radius:2.5cqi;color:var(--accent);flex-shrink:0}.pin-heading>span ha-icon{--mdc-icon-size:5.5cqi}.pin-heading>div{display:flex;flex-direction:column;gap:1cqi}.pin-heading strong{font-size:4.6cqi;font-weight:600}.pin-heading small{font-size:2.8cqi}.alarm-pin input{width:100%;height:11.2cqi;padding:1.5cqi 3cqi;font-size:5.4cqi;border:1px solid var(--muted);border-radius:2.8cqi;background:var(--surface);color:var(--text);flex-shrink:0}.alarm-pin input::placeholder{letter-spacing:0;font-size:3.5cqi;color:var(--muted)}.alarm-pin p{font-size:2.8cqi;min-height:3.6cqi;line-height:1.3;text-align:center}.alarm-pin .pin-pad{gap:1.6cqi;min-height:36cqi}.alarm-pin .pin-pad button{min-height:8.7cqi;font-size:5cqi;border-radius:2.5cqi}.alarm-pin .pin-pad [data-digit=C]{font-size:2.9cqi;color:var(--muted)}.alarm-pin .pin-pad [data-digit="⌫"]{color:var(--muted)}.alarm-pin>[data-pin-submit]{min-height:10.8cqi;font-size:3.8cqi;border-radius:2.8cqi;flex-shrink:0}.alarm-pin:has(input[inputmode=text]) .pin-pad{display:none}
+    .pin-entry.alarm-pin{min-height:0;gap:1.3cqi;padding:.5cqi 1cqi}.pin-heading{margin-bottom:.5cqi}.pin-heading>span{width:8cqi;height:8cqi}.pin-heading strong{font-size:4.2cqi}.alarm-pin input{height:10cqi}.alarm-pin p{min-height:3cqi}.alarm-pin .pin-pad{min-height:0;grid-template-rows:repeat(4,minmax(0,1fr))}.alarm-pin .pin-pad button{min-height:0}.alarm-pin>[data-pin-submit]{min-height:10cqi}
+    .alarm-many-modes{gap:1.7cqi}.alarm-many-modes .alarm-status{min-height:18cqi;padding:1.6cqi 2.5cqi}.alarm-many-modes .alarm-status strong{font-size:4.8cqi}.alarm-many-modes .alarm-mode-list button{min-height:12.5cqi;padding:1.2cqi;gap:.8cqi}.alarm-many-modes .alarm-mode-list button ha-icon{--mdc-icon-size:4.8cqi}.alarm-many-modes .alarm-mode-list button strong{font-size:3.1cqi}
+  `;
+
     function openAndroidSetup(editor){
     const t=editor.t.bind(editor);
     if(editor.provisionDialog?.open)return;
@@ -898,7 +1049,7 @@
   const PROVISION_CSS=`.android-setup{color-scheme:dark;background:#17212b;color:#edf2f7;border:1px solid #526273;border-radius:16px;width:min(760px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;font:15px/1.6 system-ui,sans-serif}.android-setup::backdrop{background:#060b13cc}.setup-head{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid #394754}.setup-head strong{font-size:21px}.setup-body{padding:12px 20px 24px}.setup-body>p{margin:8px 0 20px}.setup-actions{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0}.setup-info{overflow-wrap:anywhere;background:#101820;border:1px solid #435363;border-radius:10px;padding:14px}.setup-info p{margin:5px 0}.setup-body [data-result]{white-space:pre-wrap;overflow-wrap:anywhere;color:#f4c393;margin:16px 0}.setup-body details{border-top:1px solid #394754;padding-top:14px;color:#b6c6d6;font-size:13px}.setup-body summary{cursor:pointer;font-size:14px}.android-setup .field{display:flex;flex-direction:column;gap:6px;margin:12px 0;color:#c4d2e0}.android-setup input,.android-setup select{background:#101820;color:#edf2f7;border:1px solid #526273;border-radius:7px;padding:10px;font:inherit;min-width:0;width:100%}.android-setup input[type=checkbox]{width:auto}.android-setup button{font:inherit;border:1px solid #526273;background:#263544;color:#edf2f7;border-radius:8px;padding:10px 14px;cursor:pointer}.android-setup button:disabled{opacity:.4;cursor:default}.android-setup .primary{background:#f4b679;color:#211b14;border-color:#f4b679}.android-setup .check{display:flex;gap:10px;align-items:flex-start;margin:16px 0}.android-setup .hint{font-size:13px;color:#9fb2c6}.android-setup .fields-2{display:grid;grid-template-columns:2fr 1fr;gap:12px}.android-trigger{font-size:12px!important}@media(max-width:760px){.android-setup{width:calc(100vw - 12px);max-height:calc(100dvh - 12px)}.android-setup .setup-actions button{width:100%}.topbar{flex-wrap:wrap}}`;
 
   class HmiRoomPanel extends HTMLElement {
-    static get version(){return '0.4.1';}
+    static get version(){return '0.5.0';}
     constructor() {
       super(); this.attachShadow({mode:'open'}); this.lastTouch=Date.now(); this.clockPreview=false; this.clockShown=false; this.busy=false;
       this.onNativeAdmin=()=>this.open('settings'); this.onNativeState=()=>this.refreshNativeState();
@@ -964,7 +1115,7 @@
       this.q('[data-humidifier]').addEventListener('click',()=>this.toggle('humidifier','fan'));
       this.q('[data-heat]').addEventListener('click',()=>{const s=this.entity('heating');this.service('climate','set_hvac_mode',{entity_id:this.config.heating,hvac_mode:s?.state==='off'?'heat':'off'});});
       this.all('[data-open]').forEach(b=>b.addEventListener('click',()=>this.open(b.dataset.open)));
-      this.all('[data-close]').forEach(b=>b.addEventListener('click',()=>this.close()));
+      this.all('[data-close]').forEach(b=>b.addEventListener('click',()=>{const back=b.closest('[data-overlay=security]')&&this.alarmReturn;if(back)this.openAlarm(back);else this.close();}));
       this.q('[data-settings]').addEventListener('click',()=>{if(window.HmiKiosk)window.HmiKiosk.requestSettings();else this.open('settings');});
       this.q('[data-child-lock]').addEventListener('change',e=>{if(window.HmiKiosk)window.HmiKiosk.setChildLock(e.target.checked);this.refreshNativeState();});
       this.q('[data-exit]').addEventListener('click',()=>window.HmiKiosk?.exitKiosk());
@@ -1009,7 +1160,7 @@
       this.all('[data-step], [data-heat]').forEach(b=>b.disabled=this.busy||!isValid(heat));
       this.all('[data-light]').forEach(b=>b.disabled=this.busy||!isValid(light));this.q('[data-humidifier]').disabled=this.busy||!isValid(hum);
       const modes=hum?.attributes.preset_modes||[];const list=this.q('.mode-list');if(list.dataset.modes!==JSON.stringify(modes)){list.textContent='';modes.forEach(value=>{const b=document.createElement('button');b.textContent=({Auto:this.t("Авто"),Low:this.t("Тихо"),Mid:this.t("Средний"),High:this.t("Максимальный")})[value]||value;b.dataset.preset=value;b.addEventListener('click',()=>{this.service('fan','set_preset_mode',{entity_id:this.config.humidifier,preset_mode:value});this.close();});list.append(b);});list.dataset.modes=JSON.stringify(modes);}list.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.preset===mode)));
-      this.renderGrid();this.renderServiceMenu();this.refreshDeviceDetails();if(this.alarmCard)this.alarmCard.hass=this._hass;if(this.securityWidget)this.q('[data-security-title]').textContent=widgetLabel(this.securityWidget,this._hass,this.config);this.refreshAlarmStatus();
+      this.renderGrid();this.renderServiceMenu();this.refreshDeviceDetails();if(this.securityWidget)this.q('[data-security-title]').textContent=widgetLabel(this.securityWidget,this._hass,this.config);this.refreshAlarmStatus();this.refreshAlarmView();
     }
     get currentPage(){return this.config.pages?.find(p=>p.id===this.activePage);}
     get widgets(){return this.currentPage?.widgets||this.config.widgets||[];}
@@ -1076,32 +1227,6 @@
         else if(['button','input_button'].includes(domain))this.service(domain,'press',{entity_id:w.entity});
       }
     }
-    async openAlarm(w){
-      if(this.preview||!isValid(this._hass?.states[w.entity]))return;this.open('security');this.securityWidget=w;const token=this.securityToken;this.q('[data-security-title]').textContent=widgetLabel(w,this._hass,this.config);const content=this.q('[data-security-content]');content.textContent=this.t("Загрузка…");
-      try{const helpers=await window.loadCardHelpers();if(token!==this.securityToken)return;const card=helpers.createCardElement({type:'alarm-panel',entity:w.entity,states:['arm_home','arm_away','arm_night']});card.hass=this._hass;content.textContent='';content.append(card);this.alarmCard=card;}catch(_){if(token===this.securityToken)content.textContent=this.t("Не удалось открыть сигнализацию. Проверьте подключение.");}
-    }
-    openKeypad(w){
-      if(this.preview)return;this.open('security');this.securityWidget=w;this.q('[data-security-title]').textContent=widgetLabel(w,this._hass,this.config);const box=this.q('[data-security-content]');
-      box.innerHTML=`<div class="pin-entry"><input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="12" autocomplete="off" aria-label="${esc(this.t("Код"))}" placeholder="${esc(this.t("Введите код"))}"><p data-pin-status role="status"></p><div class="pin-pad">${['1','2','3','4','5','6','7','8','9','C','0','⌫'].map(d=>`<button data-digit="${d}">${d}</button>`).join('')}</div><button class="wide" data-pin-submit>${esc(w.entity?.startsWith('alarm_control_panel.')?(this.t(ALARM_ACTIONS[w.alarm_action||'alarm_disarm']?.title||'Снять с охраны')):this.t("Подтвердить"))}</button></div>`;
-      const input=box.querySelector('input');input.oninput=()=>{input.value=input.value.replace(/\D/g,'').slice(0,12);this.lastTouch=Date.now();};
-      box.querySelectorAll('[data-digit]').forEach(b=>b.onclick=()=>{if(input.disabled)return;input.value=b.dataset.digit==='C'?'':b.dataset.digit==='⌫'?input.value.slice(0,-1):(input.value+b.dataset.digit).slice(0,12);this.lastTouch=Date.now();});
-      box.querySelector('[data-pin-submit]').onclick=()=>this.submitPin(w);input.onkeydown=e=>{if(e.key==='Enter')this.submitPin(w);};this.pinTouched=Date.now();
-    }
-    async submitPin(w){
-      if(this.preview)return;const box=this.q('[data-security-content]'),input=box.querySelector('input'),status=box.querySelector('[data-pin-status]');if(!input||input.disabled)return;
-      delete status.dataset.valid;
-      if(!/^(script|alarm_control_panel)\.[a-z0-9_]+$/.test(w.entity||'')){status.textContent=this.t("Выберите сигнализацию или сценарий в конструкторе");return;}
-      if(!/^\d{1,12}$/.test(input.value)){status.textContent=this.t("Введите цифровой код");return;}
-      const alarm=w.entity.startsWith('alarm_control_panel.'),action=Object.hasOwn(ALARM_ACTIONS,w.alarm_action)?w.alarm_action:'alarm_disarm';
-      if(alarm&&!isValid(this._hass?.states[w.entity])){input.value='';status.textContent=this.t("Сигнализация недоступна");return;}
-      if(alarm&&this._hass.states[w.entity].state===ALARM_ACTIONS[action].state){input.value='';status.textContent=this.t(ALARM_NAMES[ALARM_ACTIONS[action].state]);return;}
-      const token=this.securityToken,code=input.value;input.value='';input.disabled=true;status.textContent=this.t("Проверка…");
-      try{
-        if(alarm){this.alarmRequest={entity:w.entity,expected:ALARM_ACTIONS[action].state,deadline:Date.now()+30000,token};status.textContent=this.t("Ожидание состояния сигнализации…");await this._hass.callService('alarm_control_panel',action,{entity_id:w.entity,code});if(token!==this.securityToken)return;this.refreshAlarmStatus();return;}
-        const result=await this._hass.callWS({type:'call_service',domain:'script',service:w.entity.split('.')[1],service_data:{code},return_response:true});if(token!==this.securityToken)return;const valid=result?.response?.valid;if(typeof valid!=='boolean')throw new Error('response_format');status.textContent=valid?this.t("Код принят"):this.t("Неверный код");status.dataset.valid=String(valid);
-      }catch(e){if(token!==this.securityToken)return;this.alarmRequest=null;status.textContent=e.message==='response_format'?this.t("Сценарий должен вернуть valid: true или valid: false"):this.t("Не удалось проверить код или выполнить команду");}finally{if(token===this.securityToken&&!this.alarmRequest)input.disabled=false;}
-    }
-    refreshAlarmStatus(){const r=this.alarmRequest;if(!r||r.token!==this.securityToken)return;const status=this.q('[data-pin-status]'),input=this.q('.pin-entry input');if(!status||!input)return;const state=this._hass?.states[r.entity]?.state;if(state===r.expected){status.textContent=ALARM_NAMES[state]?this.t(ALARM_NAMES[state]):state;status.dataset.valid='true';this.alarmRequest=null;input.disabled=false;}else if(Date.now()>r.deadline){status.textContent=this.t("Статус не изменился. Проверьте код и связь.");delete status.dataset.valid;this.alarmRequest=null;input.disabled=false;}}
     widgetDetails(w,onlyModes){
       this.open('grid-details');this.deviceDetails={widget:w,onlyModes:!!onlyModes};this.deviceDrafts={};this.refreshDeviceDetails();
     }
@@ -1156,7 +1281,7 @@
     }
     toggle(key,domain){const e=this.entity(key);if(isValid(e))this.service(domain,e.state==='on'?'turn_off':'turn_on',{entity_id:this.config[key]});}
     adjust(direction){const e=this.entity('heating');if(!isValid(e))return;const a=e.attributes;const current=Number(a.temperature);if(!Number.isFinite(current))return;const value=Math.round(Math.max(Number(a.min_temp??5),Math.min(Number(a.max_temp??35),current+direction*Number(a.target_temp_step||.1)))*10)/10;this.service('climate','set_temperature',{entity_id:this.config.heating,temperature:value});}
-    close(){const settings=this.q('[data-overlay="settings"]');if(!this.preview&&settings&&!settings.hidden){try{window.HmiKiosk?.endAdminSession();}catch(_){}}this.deviceDetails=null;this.deviceDrafts={};this.detailsEditing=null;this.securityToken=(this.securityToken||0)+1;this.alarmCard=null;this.alarmRequest=null;this.securityWidget=null;const security=this.q('[data-security-content]');if(security)security.textContent='';this.all('[data-overlay]').forEach(e=>e.hidden=true);this.lastTouch=Date.now();}
+    close(){const settings=this.q('[data-overlay="settings"]');if(!this.preview&&settings&&!settings.hidden){try{window.HmiKiosk?.endAdminSession();}catch(_){}}this.deviceDetails=null;this.deviceDrafts={};this.detailsEditing=null;this.securityToken=(this.securityToken||0)+1;this.alarmView=null;this.alarmReturn=null;this.alarmMessage='';this.alarmRequest=null;this.securityWidget=null;const security=this.q('[data-security-content]');if(security){security.textContent='';delete security._markup;}this.all('[data-overlay]').forEach(e=>e.hidden=true);this.lastTouch=Date.now();}
     open(name){if(['light','humidifier','modes'].includes(name)){const key=name==='light'?'nightlight':'humidifier';if(this.config[key])return this.widgetDetails({id:key,type:name==='light'?'light':'humidifier',entity:this.config[key],label:''},name==='modes');}this.close();const e=this.q('[data-overlay="'+name+'"]');if(e)e.hidden=false;this.refreshNativeState();}
     refreshNativeState(){
       if(!this.q('[data-child-lock]')||this.preview)return;
@@ -1167,7 +1292,7 @@
       this.q('.protection').style.opacity=state.owner&&state.locked?'1':'.25';this.q('[data-exit]').hidden=!window.HmiKiosk;
     }
     setClock(visible){if(this.preview)return;if(visible){const idle=this.lastTouch;this.close();this.lastTouch=idle;}this.clockShown=visible;this.q('.clock').hidden=!visible;try{window.HmiKiosk?.setBrightness(visible ? clamp(finite(this.config.night_brightness,4.5),1,100)/100 : clamp(finite(this.config.day_brightness,40),1,100)/100);}catch(_){} }
-    tick(){if(this.preview||!this.config||!this.q('.clock'))return;const now=new Date();this.refreshAlarmStatus();this.refreshDeviceDetails();if(!this.q('[data-overlay="security"]').hidden&&Date.now()-this.lastTouch>45000)this.close();if(this.clockPreview&&Date.now()>this.previewUntil)this.clockPreview=false;const night=inNight(now,this.config.night_start,this.config.night_end,timezoneFor(this.config,this._hass));const show=this.clockPreview||(night&&Date.now()-this.lastTouch>=this.config.idle_seconds*1000);if(show!==this.clockShown)this.setClock(show);this.q('[data-clock]').textContent=new Intl.DateTimeFormat(localeFor(this.config,this._hass),{timeZone:timezoneFor(this.config,this._hass),hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now);this.q('[data-date]').textContent=new Intl.DateTimeFormat(localeFor(this.config,this._hass),{timeZone:timezoneFor(this.config,this._hass),weekday:'long',day:'numeric',month:'long'}).format(now);if(this.widgets.some(w=>w.type==='clock'))this.renderGrid();}
+    tick(){if(this.preview||!this.config||!this.q('.clock'))return;const now=new Date();this.refreshAlarmStatus();this.refreshDeviceDetails();if(!this.alarmRequest&&!this.q('[data-overlay="security"]').hidden&&Date.now()-this.lastTouch>45000)this.close();if(this.clockPreview&&Date.now()>this.previewUntil)this.clockPreview=false;const night=inNight(now,this.config.night_start,this.config.night_end,timezoneFor(this.config,this._hass));const show=this.clockPreview||(night&&Date.now()-this.lastTouch>=this.config.idle_seconds*1000);if(show!==this.clockShown)this.setClock(show);this.q('[data-clock]').textContent=new Intl.DateTimeFormat(localeFor(this.config,this._hass),{timeZone:timezoneFor(this.config,this._hass),hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now);this.q('[data-date]').textContent=new Intl.DateTimeFormat(localeFor(this.config,this._hass),{timeZone:timezoneFor(this.config,this._hass),weekday:'long',day:'numeric',month:'long'}).format(now);if(this.widgets.some(w=>w.type==='clock'))this.renderGrid();}
     notice(text){const e=this.q('.notice');e.textContent=text;e.hidden=false;clearTimeout(this.noticeTimer);this.noticeTimer=setTimeout(()=>e.hidden=true,5000);}
   }
   const CSS=responsiveCss(`
@@ -1188,7 +1313,9 @@
     @media(max-height:610px){.current-label{display:none}.temperature{font-size:12cqi}.thermostat{gap:.5cqi}}
     .page-dots,.menu-chrome{background:var(--bg);color:var(--text)}.page-dots button.active{background:var(--accent)}.security-overlay{--primary-text-color:var(--text);--secondary-text-color:var(--muted);--ha-card-background:var(--surface);--card-background-color:var(--surface);--ha-color-form-background:var(--bg);--input-fill-color:var(--bg);--mdc-text-field-ink-color:var(--text);--mdc-theme-surface:var(--surface)}.pin-entry input{background:var(--surface);color:var(--text)}.pin-entry p{color:var(--muted)}.pin-entry>[data-pin-submit]{background:var(--accent);color:var(--bg)}
     ${DEVICE_DETAILS_CSS}
+    ${ALARM_UI_CSS}
   `);
+  Object.assign(HmiRoomPanel.prototype,ALARM_UI);
     class HmiRoomPanelEditor extends HTMLElement {
     constructor(){super();this.attachShadow({mode:'open'});this._config={};this.history=[];this.future=[];}
     setConfig(c){this._config=clone(c);if(!this.dialog?.open)this.renderHome();}
@@ -1317,7 +1444,7 @@
       }
       if(w.type==='settings'){const b=document.createElement('button');b.textContent=this.t("Открыть служебное меню в конструкторе");b.onclick=()=>this.command('service-menu');box.querySelector('.ha-selectors').before(b);}
       if(w.type==='service_pin'){const p=document.createElement('p');p.className='hint';p.textContent=this.t("На устройстве: шестерёнка → «PIN и доступ». Там меняется PIN и выбирается интервал повторного запроса: каждый раз, 30 секунд, 1, 5 или 10 минут. Настройки хранятся отдельно на каждой панели.");box.querySelector('.ha-selectors').after(p);}
-      if(w.type==='alarm'||w.type==='keypad'){const p=document.createElement('p');p.className='hint';p.textContent=w.type==='alarm'?this.t("Открывает штатную клавиатуру сигнализации HA. Код проверяет сама сигнализация."):this.t("Выберите сигнализацию или сценарий HA. Для сигнализации код проверяет её интеграция. Сценарий получает поле code и возвращает valid: true / false. Правильный PIN в карточке не хранится.");box.querySelector('.ha-selectors').after(p);}
+      if(w.type==='alarm'||w.type==='keypad'){const p=document.createElement('p');p.className='hint';p.textContent=w.type==='alarm'?this.t("Открывает экран управления охраной в стиле панели. Доступные режимы и проверку кода определяет сигнализация HA."):this.t("Выберите сигнализацию или сценарий HA. Для сигнализации код проверяет её интеграция. Сценарий получает поле code и возвращает valid: true / false. Правильный PIN в карточке не хранится.");box.querySelector('.ha-selectors').after(p);}
       if(w.type==='keypad'&&!w.entity?.startsWith('script.')){const action=document.createElement('label');action.className='field';action.innerHTML=`${esc(this.t("Действие сигнализации"))}<select data-alarm-action>${Object.entries(ALARM_ACTIONS).map(([id,a])=>`<option value="${id}" ${(w.alarm_action||'alarm_disarm')===id?'selected':''}>${esc(this.t(a.title))}</option>`).join('')}</select>`;box.querySelector('.ha-selectors').after(action);action.querySelector('select').onchange=e=>{this.remember(null,this.t("Изменить действие сигнализации"));w.alarm_action=e.target.value;this.renderHistory();};}
     }
     renderSelectors(box,w){
