@@ -2,10 +2,10 @@
 <style>
 :root{color-scheme:light}*{box-sizing:border-box}body{margin:0;background:#f4f6f8;color:#202a35;font:17px/1.7 system-ui,-apple-system,sans-serif}a{color:#176294;text-underline-offset:3px}aside{position:fixed;width:280px;height:100vh;overflow:auto;padding:28px 22px;background:#17212c;color:#ecf1f6}aside b{font-size:21px}aside a{display:block;font-size:14px;line-height:1.5;color:#c7d6e5;text-decoration:none;padding:7px 0}main{margin-left:280px;max-width:1160px;padding:44px 56px 100px}h1{font-size:38px;line-height:1.2;margin:0 0 28px}h2{font-size:25px;line-height:1.35;margin:48px 0 16px;scroll-margin-top:24px}p{margin:14px 0}img{display:block;max-width:100%;height:auto;border-radius:12px;border:1px solid #d0d8e2;margin:22px 0}img[src$="main.png"]{max-width:min(480px,100%)}table{border-collapse:collapse;width:100%;margin:24px 0;font-size:15px;background:white}th,td{border:1px solid #d3dce5;padding:12px 14px;text-align:left;vertical-align:top}th{background:#e6edf3}code{font-size:.9em;background:#e2e9ef;padding:2px 5px;border-radius:4px}pre{padding:16px;background:#e2e9ef;overflow:auto}li{margin:8px 0}.tag{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:#6c8399}
 @media(max-width:1000px){aside{position:relative;width:auto;height:auto}aside nav{columns:2}main{margin:0;padding:28px 24px 70px}h1{font-size:30px}}@media(max-width:620px){body{font-size:16px}aside nav{columns:1}main{padding:24px 18px}table{display:block;overflow:auto}h2{font-size:23px}}@media print{aside{display:none}main{margin:0;padding:0;max-width:none}h2{break-after:avoid}img,table{break-inside:avoid}body{background:white;font-size:11pt}}
-</style><aside><b>Home Panel</b><p class="tag">Инструкция · версия 0.4.0</p><nav></nav></aside><main><h1>Как пользоваться Home Panel</h1>
+</style><aside><b>Home Panel</b><p class="tag">Инструкция · версия 0.4.1</p><nav></nav></aside><main><h1>Как пользоваться Home Panel</h1>
 <p>Эта инструкция описывает конструктор карточки и приложение киоска Android.
 Если панель уже работает, начинать нужно с раздела 2: переустанавливать её не требуется.
-Версия 0.4.0 обновляется через Маркетплейс. Существующие карточки удалять не нужно;
+Версия 0.4.1 обновляется через Маркетплейс. Существующие карточки удалять не нужно;
 после обновления перезапустите HA и перезагрузите страницы браузера и киоска.
 Приложение Android остаётся версии 1.3.0 — переустановка для этого обновления не нужна.</p>
 <h2>1. Из чего состоит система</h2>
@@ -178,6 +178,11 @@
 увеличивает только рабочую область редактора и не меняет размеры на устройстве.</p>
 <p>Для небольших кнопок удобно начинать с высоты 48–56 и значка 24–32.
 Текст лучше проверять в масштабе 100%, чтобы понимать размер на панели.</p>
+<p>У заголовка комнаты или экрана выбранный значок отображается слева от названия.
+Его <strong>Размер значка</strong> и <strong>Цвет значка</strong> задаются независимо от текста. Очистите
+поле значка, чтобы оставить только название. Это работает и в дополнительных
+экранах, собственных меню и текстовых элементах служебного меню. У элемента
+<strong>Ссылки меню</strong> выбранный значок показывается у каждой ссылки.</p>
 <h2>5. Перемещение, растягивание и слои</h2>
 <p>Выберите элемент и перетащите его мышью. Для изменения размера тяните за угол
 или любую сторону; противоположная сторона при растягивании остаётся на месте.

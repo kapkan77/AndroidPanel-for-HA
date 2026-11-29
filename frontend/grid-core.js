@@ -145,15 +145,15 @@
     const name=`<span class="gw-name">${esc(label)}</span>`, power=`<button data-action="toggle" class="gw-power" aria-label="${esc(label)}${esc(t(": включить / выключить"))}" aria-pressed="${on}" ${valid?'':'disabled'}>${widgetIcon('mdi:power')}</button>`;
     const num=(v,d=0)=>formatNumber(v,d,c,hass);
     let body='';
-    if(w.type==='header')body=`<div class="gw-title"><strong>${esc(label)}</strong><small>${esc(w.subtitle??t("Климат и комфорт"))}</small></div>`;
+    if(w.type==='header')body=`${ico}<div class="gw-title"><strong>${esc(label)}</strong><small>${esc(w.subtitle??t("Климат и комфорт"))}</small></div>`;
     else if(w.type==='settings')body=`<button class="gw-fill" data-action="settings" aria-label="${esc(t("Служебное меню"))}">${ico}${w.label?name:''}</button>`;
     else if(w.type==='service_back'||w.type==='service_clock'||w.type==='service_exit')body=`<button class="gw-fill" data-action="${w.type}" aria-label="${esc(widgetLabel(w,hass,c))}">${ico}${w.type==='service_back'&&!w.label?'':name}</button>`;
-    else if(w.type==='service_title')body=`<strong class="gw-text">${esc(w.label||c.service_menu?.title||t("Служебное меню"))}</strong>`;
-    else if(w.type==='service_status')body=`<span class="gw-text">${esc(c._native?.owner?(c._native.locked?t("Выход и настройки защищены PIN"):t("Защита выключена")):t("Защита управляется на самой панели"))}</span>`;
-    else if(w.type==='service_schedule')body=`<span class="gw-text">${esc(t("Ночные часы: {0}–{1}\nПосле {2} с без касаний",{0:c.night_start||'00:00',1:c.night_end||'08:00',2:c.idle_seconds||60}))}</span>`;
+    else if(w.type==='service_title')body=`${ico}<strong class="gw-text">${esc(w.label||c.service_menu?.title||t("Служебное меню"))}</strong>`;
+    else if(w.type==='service_status')body=`${ico}<span class="gw-text">${esc(c._native?.owner?(c._native.locked?t("Выход и настройки защищены PIN"):t("Защита выключена")):t("Защита управляется на самой панели"))}</span>`;
+    else if(w.type==='service_schedule')body=`${ico}<span class="gw-text">${esc(t("Ночные часы: {0}–{1}\nПосле {2} с без касаний",{0:c.night_start||'00:00',1:c.night_end||'08:00',2:c.idle_seconds||60}))}</span>`;
     else if(w.type==='service_lock')body=`<button class="gw-fill gw-lock" data-action="service_lock" role="switch" aria-checked="${!!c._native?.locked}" ${c._native?.owner?'':'disabled'}>${ico}${name}<span class="gw-toggle"></span></button>`;
     else if(w.type==='service_pin'){const seconds=Number(c._native?.pinGraceSeconds)||0,grace=seconds>0?formatNumber(seconds<60?seconds:seconds/60,0,c,hass)+' '+t(seconds<60?'с':'мин'):t("Запрашивать каждый раз");body=`<button class="gw-fill gw-security" data-action="service_pin" ${c._native?.pinUiVersion>=2?'':'disabled'}>${ico}<span>${name}<small>${esc(c._native?.pinUiVersion>=2?(seconds>0?t("Не запрашивать: "):'')+grace:t("Настраивается на самой панели"))}</small></span></button>`;}
-    else if(w.type==='service_links')body=`<div class="gw-links">${(c.service_menu?.links||[]).map(id=>c.pages?.find(p=>p.id===id)).filter(Boolean).map(p=>`<button data-action="service_link" data-target="${esc(p.id)}">${esc(p.title)}</button>`).join('')}</div>`;
+    else if(w.type==='service_links')body=`<div class="gw-links">${(c.service_menu?.links||[]).map(id=>c.pages?.find(p=>p.id===id)).filter(Boolean).map(p=>`<button data-action="service_link" data-target="${esc(p.id)}">${ico}${esc(p.title)}</button>`).join('')}</div>`;
     else if(w.type==='navigation')body=`<button class="gw-fill" data-action="navigate">${ico}${name}</button>`;
     else if(w.type==='alarm'||w.type==='keypad')body=`<button class="gw-fill gw-security" data-action="${w.type}" ${w.type==='alarm'&&!valid?'disabled':''}>${ico}<span>${name}<small>${esc(w.type==='alarm'?(valid?(ALARM_NAMES[state.state]?t(ALARM_NAMES[state.state]):state.state):t("Выберите сигнализацию")):t("Ввести код"))}</small></span></button>`;
     else if(w.type==='thermostat'){
@@ -183,4 +183,5 @@
     .free-grid{color:var(--text,#f1f3f5)}.grid-widget button{background:var(--bg,#101418)}.grid-widget .gw-fill,.grid-widget .gw-device-label{background:none}.grid-widget .gw-adjust button{background:var(--surface,#1c2228)}.grid-widget small,.grid-widget em{color:var(--muted,#a2adb6)}.grid-widget button[aria-pressed=true]{background:var(--active,#3d2b1d);color:var(--accent,#f4b679)}.grid-widget .gw-toggle{background:var(--muted)}.grid-widget .gw-toggle:after{background:var(--text)}.grid-widget .gw-lock[aria-checked=true] .gw-toggle{background:var(--accent)}.grid-widget .gw-lock[aria-checked=true] .gw-toggle:after{background:var(--bg)}
     [data-design=contrast] .grid-widget{outline:1px solid var(--muted)}[data-design=minimal] .grid-widget{box-shadow:none}
     .grid-widget .gw-device-icon{flex-shrink:0;width:max(9.2cqi,var(--wi));height:100%;padding:0;background:none}.gw-device-label.gw-static{display:flex;align-items:center;height:100%;flex:1}.gw-device-icon.gw-static{display:flex;align-items:center;justify-content:center}.gw-static{cursor:default}
+    .gw-header .gw-content{justify-content:flex-start}.gw-header .gw-title{flex:1}.gw-service_title .gw-text,.gw-service_status .gw-text,.gw-service_schedule .gw-text{min-width:0}
   `);

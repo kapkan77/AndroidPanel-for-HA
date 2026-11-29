@@ -32,6 +32,7 @@ const root=path.resolve(__dirname,'..');
     count+=(await require('./browser-entity-names.cjs')(page,base+'/tests/device-controls-preview.html')).checks;
     count+=(await require('./browser-localization.cjs')(page,base+'/tests/device-controls-preview.html')).checks;
     count+=(await require('./browser-alignment.cjs')(page,base+'/tests/device-controls-preview.html')).checks;
+    count+=(await require('./browser-icons.cjs')(page,base+'/tests/preview.html')).checks;
     if(errors.length)throw Error(errors.join('\n'));
     console.log(count+' browser checks passed using offline fixtures.');
   }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
