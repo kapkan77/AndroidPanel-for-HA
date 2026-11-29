@@ -1,5 +1,6 @@
 /* Fake-device contract checks: this file never opens HA or sends device requests. */
 const assert=require('node:assert/strict');
+const selectDeviceOption=require('./select-device-option.cjs');
 module.exports=async function(page,url){
   let checks=0;const eq=(a,b,message)=>{assert.deepEqual(a,b,message);checks++;};
   await page.goto(url);await page.waitForFunction(()=>window.devicePreviewReady);
@@ -16,7 +17,7 @@ module.exports=async function(page,url){
   await set('color_temp',4300);eq(await latest(),{domain:'light',action:'turn_on',data:{entity_id:'light.rgb',color_temp_kelvin:4300}},'Temperature uses kelvin');
   await details.locator('[data-color-hue="210"]').click();eq(await latest(),{domain:'light',action:'turn_on',data:{entity_id:'light.rgb',hs_color:[210,100]}},'Color palette sends HA hue/saturation');
   await set('color_sat',45);eq((await latest()).data.hs_color,[210,45],'Saturation preserves selected hue');
-  await details.locator('[data-device-control="effect"]').selectOption('colorloop');eq((await latest()).data.effect,'colorloop','Effect comes from effect list');
+  await selectDeviceOption(card,'effect','colorloop');eq((await latest()).data.effect,'colorloop','Effect comes from effect list');
   await details.locator('[data-device-control="white"]').click();eq((await latest()).data.white,255,'Dedicated white mode uses HA white parameter');
   const beforeUpdates=(await commands()).length;await card.evaluate(c=>{for(let i=0;i<20;i++)c.hass={...c._hass};});eq((await commands()).length,beforeUpdates,'Data refresh never sends a control command');
   // Use a real held pointer across updates, rather than only synthetic range events.
@@ -32,13 +33,13 @@ module.exports=async function(page,url){
   eq(await details.locator('[data-device-control="color_temp"]').getAttribute('min'),'2700','Device-specific minimum temperature respected');
   await page.locator('[data-case="humidifier"]').click();await page.locator('#parameters').click();await set('humidity',65);
   eq(await latest(),{domain:'humidifier',action:'set_humidity',data:{entity_id:'humidifier.demo',humidity:65}},'Native humidifier target uses humidity attribute/service');
-  await details.locator('[data-device-control="mode"]').selectOption('High');eq(await latest(),{domain:'humidifier',action:'set_mode',data:{entity_id:'humidifier.demo',mode:'High'}},'Native humidifier mode service');
+  await selectDeviceOption(card,'mode','High');eq(await latest(),{domain:'humidifier',action:'set_mode',data:{entity_id:'humidifier.demo',mode:'High'}},'Native humidifier mode service');
   await page.locator('[data-case="fan"]').click();await page.locator('#parameters').click();await set('percentage',70);
   eq(await latest(),{domain:'fan',action:'set_percentage',data:{entity_id:'fan.demo',percentage:70}},'Fan percentage service');
   eq(await details.locator('[data-device-control="humidity"]').count(),0,'Fan custom humidity is not mistaken for native humidifier support');
-  await details.locator('[data-device-control="mode"]').selectOption('Mid');eq((await latest()).action,'set_preset_mode','Fan uses preset service');
+  await selectDeviceOption(card,'mode','Mid');eq((await latest()).action,'set_preset_mode','Fan uses preset service');
   await details.locator('[data-device-control="oscillating"]').click();eq((await latest()).data.oscillating,true,'Oscillation boolean');
-  await details.locator('[data-device-control="direction"]').selectOption('reverse');eq((await latest()).data.direction,'reverse','Direction is selected from allowed values');
+  await selectDeviceOption(card,'direction','reverse');eq((await latest()).data.direction,'reverse','Direction is selected from allowed values');
   await page.locator('[data-case="offline"]').click();await page.locator('#parameters').click();
   eq(await details.locator('input:not(:disabled),select:not(:disabled),button:not(:disabled)').count(),0,'Unavailable device controls are disabled');
   const beforeOffline=(await commands()).length;await card.evaluate(c=>c.applyDeviceControl('brightness',50));eq((await commands()).length,beforeOffline,'Runtime rejects control of unavailable device');
@@ -55,10 +56,10 @@ module.exports=async function(page,url){
   eq(await card.locator('button.gw-device-label').count(),0,'Name can be made non-interactive');
   const beforeToggle=(await commands()).length;await card.locator('.gw-device-icon').click();await card.evaluate(c=>c.serviceQueue);
   eq((await commands()).length,beforeToggle+1,'Icon can toggle directly');eq(await card.locator('[data-overlay="grid-details"]').isVisible(),false,'Direct toggle opens no menu');
-  await page.locator('#parameters').click();eq(await details.locator('[data-device-control="color_hue"]').count(),0,'Unchecked color control is omitted');eq(await details.locator('[data-device-control="effect"]').count(),0,'Unchecked effect control is omitted');
+  await page.locator('#parameters').click();eq(await details.locator('[data-device-control="color_hue"]').count(),0,'Unchecked color control is omitted');eq(await details.locator('[data-control-id="effect"] button').count(),0,'Unchecked effect control is omitted');
   await set('extra:number.demo_humidity',60);eq(await latest(),{domain:'number',action:'set_value',data:{entity_id:'number.demo_humidity',value:60}},'Additional number entity uses its own service and bounds');
   await details.locator('[data-device-control="extra:switch.demo_led"]').click();eq((await latest()).domain,'switch','Additional switch is controlled separately');
-  await details.locator('[data-device-control="extra:select.demo_display"]').selectOption('Ярко');eq((await latest()).data.option,'Ярко','Additional select');
+  await selectDeviceOption(card,'extra:select.demo_display','Ярко');eq((await latest()).data.option,'Ярко','Additional select');
   eq(await details.locator('[data-control-id="extra:sensor.demo_water"]').textContent().then(t=>t.includes('65 %')),true,'Additional sensor is read-only');
   await details.locator('[data-device-control="extra:button.demo_reset"]').click();eq((await latest()).action,'press','Stateless button with unknown state can be pressed');
   const beforeInvalid=(await commands()).length;await card.evaluate(c=>{c.applyDeviceControl('extra:number.not_selected',10);c.applyDeviceControl('effect','not_in_list');});eq((await commands()).length,beforeInvalid,'Unselected entities and disallowed options never send commands');

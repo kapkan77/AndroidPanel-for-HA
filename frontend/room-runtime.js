@@ -15,13 +15,14 @@
   }
   /* @grid-i18n */
   /* @grid-core */
+  /* @grid-visuals */
   /* @grid-align */
   /* @grid-templates */
   /* @grid-device-controls */
   /* @grid-alarm */
   /* @grid-provisioner */
   class HmiRoomPanel extends HTMLElement {
-    static get version(){return '0.5.1';}
+    static get version(){return '0.6.0';}
     constructor() {
       super(); this.attachShadow({mode:'open'}); this.lastTouch=Date.now(); this.clockPreview=false; this.clockShown=false; this.busy=false;
       this.onNativeAdmin=()=>this.open('settings'); this.onNativeState=()=>this.refreshNativeState();
@@ -62,7 +63,7 @@
     build(){
       this.deviceDetails=null;this.deviceDrafts={};this._language=languageFor(this.config,this._hass);this.lang=this._language;
       const android=!this.preview&&/Android|HmiKiosk/.test(navigator.userAgent);
-      this.shadowRoot.innerHTML=`<style>${CSS}${GRID_CSS}</style>${android?ownedHtml("<dialog aria-label=\"Панель умного дома\">",key=>this.t(key)):'<div class="desktop">'}<main class="screen"><div class="legacy-main">
+      this.shadowRoot.innerHTML=`<style>${CSS}${GRID_CSS}${VISUAL_UI_CSS}</style>${android?ownedHtml("<dialog aria-label=\"Панель умного дома\">",key=>this.t(key)):'<div class="desktop">'}<main class="screen"><div class="legacy-main">
         <header><div><strong class="room"></strong><small>${esc(this.t("Климат и комфорт"))}</small></div><button class="icon" data-settings aria-label="${esc(this.t("Служебное меню"))}">${icon('settings')}</button></header>
         <section class="thermostat"><span class="muted current-label">${esc(this.t("Сейчас в комнате"))}</span><div class="temperature"><span data-current>—</span><small data-temperature-unit>°C</small></div><div class="adjust"><button data-step="-1" aria-label="${esc(this.t("Уменьшить температуру"))}">${icon('minus')}</button><div><small>${esc(this.t("Желаемая"))}</small><strong data-target>—</strong></div><button data-step="1" aria-label="${esc(this.t("Увеличить температуру"))}">${icon('plus')}</button></div></section>
         <section class="air"><div><small>${esc(this.t("Влажность"))}</small><strong><span data-humidity>—</span><em data-unit="humidity">%</em></strong></div><div><small>CO₂</small><strong><span data-co2>—</span><em data-unit="co2">ppm</em></strong></div><div><small>VOC</small><strong><span data-voc>—</span><em data-unit="voc">ppb</em></strong></div></section>
@@ -102,7 +103,7 @@
       const details=this.q('[data-grid-details]');
       details.addEventListener('input',e=>{if(e.target.matches('input[type=range][data-device-control]'))this.detailInput(e.target,false);});
       details.addEventListener('change',e=>{if(e.target.matches('input[data-device-control],select[data-device-control]'))this.detailInput(e.target,true);});
-      details.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;if(b.dataset.colorHue!=null)this.applyDeviceControl('color',[Number(b.dataset.colorHue),100]);else if(b.dataset.deviceControl)this.applyDeviceControl(b.dataset.deviceControl);});
+      details.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;if(b.dataset.choiceKey)this.chooseDeviceOption(b.dataset.choiceKey,b.dataset.choiceValue);else if(b.dataset.choiceOpen)this.openDeviceChoice(b.dataset.choiceOpen);else if(b.dataset.colorHue!=null)this.applyDeviceControl('color',[Number(b.dataset.colorHue),100]);else if(b.dataset.deviceControl)this.applyDeviceControl(b.dataset.deviceControl);});
       details.addEventListener('pointerdown',e=>{if(e.target.matches('input[type=range]'))this.detailsEditing=e.target.dataset.deviceControl;});
       details.addEventListener('pointercancel',()=>{if(this.detailsEditing)delete this.deviceDrafts[this.detailsEditing];this.detailsEditing=null;this.refreshDeviceDetails();});
       this.renderServiceMenu();this.renderGrid();
@@ -200,7 +201,7 @@
       }
     }
     widgetDetails(w,onlyModes){
-      this.open('grid-details');this.deviceDetails={widget:w,onlyModes:!!onlyModes};this.deviceDrafts={};this.refreshDeviceDetails();
+      this.open('grid-details');applyWidgetVisualTheme(this.q('[data-overlay="grid-details"]'),w,this.config);this.deviceDetails={widget:w,onlyModes:!!onlyModes};this.deviceDrafts={};this.refreshDeviceDetails();if(onlyModes&&this.deviceChoiceControl('mode')?.control.options.length>4)this.openDeviceChoice('mode');
     }
     refreshDeviceDetails(){
       const info=this.deviceDetails,box=this.q('[data-grid-details]');if(!info||!box||this.q('[data-overlay="grid-details"]').hidden)return;
@@ -216,6 +217,7 @@
       const showStatus=!valid||info.onlyModes||!controls.some(c=>c.key==='power')||a.water_level!=null||a.current_humidity!=null;
       patchMarkup(box,`${showStatus?`<p class="device-summary" role="status">${esc(status)}</p>`:''}${controls.map(c=>detailControlMarkup(c,!valid,this.deviceDrafts,this.config,this._hass)).join('')}${extraHtml}${!controls.length&&!extras.length?ownedHtml("<p class=\"device-summary\">Параметры не выбраны или недоступны для этого устройства.</p>",key=>this.t(key)):''}`);
       box.querySelectorAll('input[data-value],select[data-value]').forEach(input=>{if(input.dataset.deviceControl!==this.detailsEditing)input.value=input.dataset.value;});
+      this.refreshDeviceChoice();
     }
     detailInput(input,commit){
       if(!this.deviceDetails)return;const key=input.dataset.deviceControl,value=input.type==='range'?Number(input.value):input.value;
@@ -253,7 +255,7 @@
     }
     toggle(key,domain){const e=this.entity(key);if(isValid(e))this.service(domain,e.state==='on'?'turn_off':'turn_on',{entity_id:this.config[key]});}
     adjust(direction){const e=this.entity('heating');if(!isValid(e))return;const a=e.attributes;const current=Number(a.temperature);if(!Number.isFinite(current))return;const value=Math.round(Math.max(Number(a.min_temp??5),Math.min(Number(a.max_temp??35),current+direction*Number(a.target_temp_step||.1)))*10)/10;this.service('climate','set_temperature',{entity_id:this.config.heating,temperature:value});}
-    close(){const settings=this.q('[data-overlay="settings"]');if(!this.preview&&settings&&!settings.hidden){try{window.HmiKiosk?.endAdminSession();}catch(_){}}this.deviceDetails=null;this.deviceDrafts={};this.detailsEditing=null;this.securityToken=(this.securityToken||0)+1;this.alarmView=null;this.alarmReturn=null;this.alarmMessage='';this.alarmRequest=null;this.securityWidget=null;const security=this.q('[data-security-content]');if(security){security.textContent='';delete security._markup;}this.all('[data-overlay]').forEach(e=>e.hidden=true);this.lastTouch=Date.now();}
+    close(){this.dismissDeviceChoice(false);const settings=this.q('[data-overlay="settings"]');if(!this.preview&&settings&&!settings.hidden){try{window.HmiKiosk?.endAdminSession();}catch(_){}}this.deviceDetails=null;this.deviceDrafts={};this.detailsEditing=null;this.securityToken=(this.securityToken||0)+1;this.alarmView=null;this.alarmReturn=null;this.alarmMessage='';this.alarmRequest=null;this.securityWidget=null;const security=this.q('[data-security-content]');if(security){security.textContent='';delete security._markup;}this.all('[data-overlay]').forEach(e=>e.hidden=true);this.lastTouch=Date.now();}
     open(name){if(['light','humidifier','modes'].includes(name)){const key=name==='light'?'nightlight':'humidifier';if(this.config[key])return this.widgetDetails({id:key,type:name==='light'?'light':'humidifier',entity:this.config[key],label:''},name==='modes');}this.close();const e=this.q('[data-overlay="'+name+'"]');if(e)e.hidden=false;this.refreshNativeState();}
     refreshNativeState(){
       if(!this.q('[data-child-lock]')||this.preview)return;
@@ -287,7 +289,7 @@
     ${DEVICE_DETAILS_CSS}
     ${ALARM_UI_CSS}
   `);
-  Object.assign(HmiRoomPanel.prototype,ALARM_UI);
+  Object.assign(HmiRoomPanel.prototype,ALARM_UI,DEVICE_CHOICE_UI);
   /* @grid-editor */
   if(!customElements.get(TAG))customElements.define(TAG,HmiRoomPanel);
   window.customCards=window.customCards||[];if(!window.customCards.some(card=>card.type===TAG))window.customCards.push({type:TAG,name:'Панель комнаты',description:'Панель любого размера с визуальным конструктором',preview:true});

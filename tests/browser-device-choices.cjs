@@ -1,0 +1,63 @@
+/* Every choice uses standard HA capabilities and the same custom UI. */
+const assert=require('node:assert/strict');
+const choose=require('./select-device-option.cjs');
+module.exports=async function(page,url){
+  let checks=0;const eq=(a,b,m)=>{assert.deepEqual(a,b,m);checks++;};
+  await page.goto(url);await page.waitForFunction(()=>window.visualPreviewReady);
+  const card=page.locator('#panel>hmi-room-panel'),overlay=card.locator('[data-overlay=grid-details]'),picker=card.locator('[data-choice-picker]');
+  const count=()=>page.evaluate(()=>visualCommands.length),latest=async()=>{await card.evaluate(c=>c.serviceQueue);return page.evaluate(()=>visualCommands.at(-1));};
+  await card.locator('.gw-mode').click();eq(await overlay.isVisible(),true,'Mode shortcut opens the shared chooser');
+  eq(await overlay.locator('select').count(),0,'The shortcut opens no native browser menu');eq(await count(),0,'Opening choices sends no device command');
+  eq(await overlay.locator('[data-choice-key=mode]').count(),3,'Short mode lists show all choices immediately');
+  await choose(card,'mode','High');eq(await latest(),{domain:'humidifier',action:'set_mode',data:{entity_id:'humidifier.demo',mode:'High'}},'Choosing a quick mode sends its actual HA value');
+  eq(await overlay.isVisible(),false,'A quick mode choice returns to the main panel');eq(await card.locator('.gw-mode-label').textContent(),'Макс.','The main mode label follows the confirmed state');
+  await card.locator('.gw-humidifier .gw-device-label').click();await choose(card,'mode','Low');await latest();eq(await overlay.isVisible(),true,'Choosing from the full parameters keeps the parameter menu open');
+  await card.evaluate(c=>{visualTest.states['humidifier.demo'].attributes.available_modes=['Auto','Low','High','Mid','Sleep','Turbo'];visualTest.refresh();});
+  const before=await count();await card.locator('[data-choice-open=mode]').click();
+  eq(await picker.isVisible(),true,'Long lists open the themed picker');eq(await count(),before,'Opening the long picker sends no command');
+  eq(await picker.locator('[role=option]').count(),6,'The picker shows all HA options');
+  await picker.locator('[role=option][aria-selected=true]').focus();await page.keyboard.press('ArrowDown');
+  eq(await picker.locator('[role=option]:focus').getAttribute('data-choice-value'),'High','Arrow keys move through choices');
+  await page.keyboard.press('End');await page.keyboard.press('Enter');eq((await latest()).data.mode,'Turbo','Keyboard confirmation sends the selected mode');
+  eq(await picker.isVisible(),false,'Confirming a long choice closes the picker');eq(await overlay.isVisible(),true,'The full parameter menu remains visible');
+  await card.locator('[data-choice-open=mode]').click();const beforeCancel=await count();await picker.locator('[role=option][aria-selected=true]').focus();await page.keyboard.press('Escape');
+  eq(await picker.isVisible(),false,'Escape dismisses the custom picker');eq(await count(),beforeCancel,'Cancel sends no command');
+  eq(await card.locator('[data-choice-open=mode]').evaluate(b=>b.getRootNode().activeElement===b),true,'Closing a nested picker restores keyboard focus');
+  await card.locator('[data-choice-open=mode]').click();await card.evaluate(c=>{visualTest.states['humidifier.demo'].attributes.mode='Auto';visualTest.refresh();});
+  eq(await picker.locator('[role=option][aria-selected=true]').getAttribute('data-choice-value'),'Auto','An external HA state update refreshes the selected choice');
+  const beforeUpdate=await count();await card.evaluate(c=>{visualTest.states['humidifier.demo'].attributes.available_modes=['Auto','Low','High','Mid','Sleep'];visualTest.refresh();c.chooseDeviceOption('mode','Turbo');});
+  eq(await picker.locator('[data-choice-value=Turbo]').count(),0,'Options removed by HA disappear from an open picker');eq(await count(),beforeUpdate,'Removed options cannot send stale commands');
+  await card.evaluate(c=>{visualTest.states['humidifier.demo'].state='unavailable';visualTest.refresh();c.chooseDeviceOption('mode','Low');});
+  eq(await picker.locator('[role=option]:not(:disabled)').count(),0,'An unavailable entity disables every choice');eq(await count(),beforeUpdate,'An unavailable entity cannot receive a choice');
+  await picker.locator('[data-choice-cancel]').click();eq(await card.locator('[data-grid-details]').evaluate(e=>e.inert),false,'Dismissal restores the underlying parameter controls');
+  await card.evaluate(c=>{visualTest.states['humidifier.demo'].state='on';visualTest.refresh();c.close();});
+  await card.locator('.gw-mode').click();eq(await picker.isVisible(),true,'A long mode shortcut opens the list directly');await picker.locator('[data-choice-cancel]').click();
+  eq(await overlay.isVisible(),false,'Back from a quick long list returns to the main panel');
+  await card.evaluate(c=>{
+    visualTest.states['select.demo_extra']={entity_id:'select.demo_extra',state:'One',attributes:{friendly_name:'Дополнительный параметр',options:['One','Two','Three','Four','Five','Six']}};
+    const widgets=c.config.widgets.map(w=>w.id==='light'?{...w,details_entities:[{entity:'select.demo_extra'}]}:w);c.setConfig({...c.config,widgets});c.hass={...visualTest.hass};
+  });
+  await card.locator('.gw-light .gw-device-label').click();await choose(card,'extra:select.demo_extra','Five');
+  eq(await latest(),{domain:'select',action:'select_option',data:{entity_id:'select.demo_extra',option:'Five'}},'Additional select entities use the same picker and their own HA service');
+  await card.evaluate(c=>{visualTest.states['light.demo'].attributes.effect_list=['off','colorloop','Warm','Calm','Evening','Custom'];visualTest.refresh();});
+  await choose(card,'effect','Evening');eq((await latest()).data.effect,'Evening','Light effects use the same custom picker');
+  const stale=await count();await card.evaluate(c=>{c.openDeviceChoice('effect');c.close();visualTest.refresh();});
+  eq(await picker.isVisible(),false,'Closing the menu removes stale picker state');eq(await count(),stale,'Closing and refreshing send no action');
+  const android=await page.context().browser().newPage({viewport:{width:480,height:480},hasTouch:true,userAgent:'Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 Chrome/144.0 Mobile Safari/537.36'});
+  try{
+    const errors=[];android.on('pageerror',e=>errors.push(e.message));
+    await android.goto(url.replace('visual-style-preview.html','device-controls-preview.html'));await android.waitForFunction(()=>window.devicePreviewReady);await android.evaluate(()=>deviceTest.show('humidifier'));
+    const mobile=android.locator('#panel>hmi-room-panel');await mobile.locator('.gw-mode').tap();
+    eq(await mobile.locator('[data-choice-key=mode]').evaluateAll(buttons=>buttons.every(b=>b.getBoundingClientRect().height>=44)),true,'Numeric panel mode choices have large Android touch targets');
+    await mobile.locator('[data-choice-key=mode][data-choice-value=High]').tap();await mobile.evaluate(c=>c.serviceQueue);
+    eq(await android.evaluate(()=>testCommands.at(-1).data.mode),'High','Touch selects a mode on Android');
+    eq(await mobile.locator('[data-overlay=grid-details]').isVisible(),false,'A quick touch selection returns to the main screen');
+    await android.evaluate(()=>{deviceTest.states['humidifier.demo'].attributes.available_modes=Array.from({length:8},(_,i)=>'Preset '+(i+1));deviceTest.refresh();});await mobile.locator('.gw-mode').tap();
+    eq(await mobile.locator('[data-choice-picker]').isVisible(),true,'Android uses the shared custom picker for long lists');
+    eq(await mobile.locator('.detail-picker-list').evaluate(list=>{const r=list.getBoundingClientRect();return list.scrollHeight>list.clientHeight&&r.left>=0&&r.right<=480.1&&r.top>=0&&r.bottom<=480.1;}),true,'A long list scrolls inside the 480x480 panel');
+    await mobile.locator('[role=option][data-choice-value="Preset 8"]').tap();await mobile.evaluate(c=>c.serviceQueue);
+    eq(await android.evaluate(()=>testCommands.at(-1).data.mode),'Preset 8','A touch choice at the end of a long list sends its real value');
+    eq(errors,[],'The Android touch path has no runtime errors');
+  }finally{await android.close();}
+  return {checks};
+};

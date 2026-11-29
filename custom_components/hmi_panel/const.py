@@ -2,6 +2,6 @@
 
 DOMAIN = "hmi_panel"
 NAME = "Home Panel"
-VERSION = "0.5.1"
+VERSION = "0.6.0"
 STATIC_URL = "/hmi_panel_static"
 MODULE_URL = f"{STATIC_URL}/hmi-room-card.js?v={VERSION}"

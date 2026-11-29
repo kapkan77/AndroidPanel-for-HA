@@ -1,4 +1,5 @@
 const assert=require('node:assert/strict');
+const selectDeviceOption=require('./select-device-option.cjs');
 module.exports=async function(page,url){
   let checks=0;const eq=(a,b,message)=>{assert.deepEqual(a,b,message);checks++;};
   await page.goto(url);await page.waitForFunction(()=>window.devicePreviewReady);
@@ -7,11 +8,11 @@ module.exports=async function(page,url){
   eq(await card.locator('[data-control-id="brightness"] .detail-range>span').textContent(),'Brightness','English controls');
   eq(await card.locator('[data-grid-title]').textContent(),'RGB светильник','HA name stays unchanged');
   await page.locator('[data-case="humidifier"]').click();await page.locator('#demo-language').selectOption('en');await page.locator('#parameters').click();
-  eq(await card.locator('[data-device-control="mode"] option[value="Low"]').textContent(),'Quiet','Known mode captions are translated');
-  await card.locator('[data-device-control="mode"]').selectOption('High');await card.evaluate(c=>c.serviceQueue);
+  eq(await card.locator('[data-choice-key="mode"][data-choice-value="Low"]>span:first-child').textContent(),'Quiet','Known mode captions are translated');
+  await selectDeviceOption(card,'mode','High');await card.evaluate(c=>c.serviceQueue);
   eq(await page.evaluate(()=>testCommands.at(-1)),{domain:'humidifier',action:'set_mode',data:{entity_id:'humidifier.demo',mode:'High'}},'Translated humidifier mode preserves its backend value');
   await page.locator('[data-case="fan"]').click();await page.locator('#demo-language').selectOption('en');await page.locator('#parameters').click();
-  await card.locator('[data-device-control="mode"]').selectOption('Mid');await card.evaluate(c=>c.serviceQueue);
+  await selectDeviceOption(card,'mode','Mid');await card.evaluate(c=>c.serviceQueue);
   eq(await page.evaluate(()=>testCommands.at(-1)),{domain:'fan',action:'set_preset_mode',data:{entity_id:'fan.demo',preset_mode:'Mid'}},'Translated fan mode preserves its backend value');
   await page.locator('[data-case="rgb"]').click();await page.locator('#parameters').click();
   const before=await page.evaluate(()=>testCommands.length);

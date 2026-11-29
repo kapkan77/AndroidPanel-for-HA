@@ -12,7 +12,7 @@
   function alarmResponse(promise){let timer;return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('alarm_response_timeout')),30000);})]).finally(()=>clearTimeout(timer));}
   const ALARM_UI={
     openAlarm(w){
-      if(this.preview)return;this.open('security');this.securityWidget=w;this.alarmView={widget:w,mode:null};this.alarmMessage='';
+      if(this.preview)return;this.open('security');applyWidgetVisualTheme(this.q('[data-overlay="security"]'),w,this.config);this.securityWidget=w;this.alarmView={widget:w,mode:null};this.alarmMessage='';
       this.q('[data-security-title]').textContent=widgetLabel(w,this._hass,this.config);this.refreshAlarmView();
     },
     refreshAlarmView(){
@@ -44,7 +44,7 @@
       this.sendAlarmAction(w,action);
     },
     openKeypad(w,returnTo=null){
-      if(this.preview)return;this.open('security');this.securityWidget=w;this.alarmReturn=returnTo;
+      if(this.preview)return;this.open('security');applyWidgetVisualTheme(this.q('[data-overlay="security"]'),w,this.config);this.securityWidget=w;this.alarmReturn=returnTo;
       this.q('[data-security-title]').textContent=widgetLabel(w,this._hass,this.config);
       const textCode=this._hass?.states[w.entity]?.attributes?.code_format==='text';
       const action=Object.hasOwn(ALARM_ACTIONS,w.alarm_action)?w.alarm_action:'alarm_disarm',box=this.q('[data-security-content]');

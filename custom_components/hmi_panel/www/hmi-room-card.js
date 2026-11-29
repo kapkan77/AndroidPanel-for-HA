@@ -15,6 +15,27 @@
   }
     // Only application-owned messages enter this catalogue; entity names and user text do not.
   const EN_MESSAGES = {
+  "Показывает значение или статус любой сущности. Нажатие не выполняет команды.": "Displays the value or state of any entity. Tapping does not send commands.",
+  "По левому краю": "Align left",
+  "По центру": "Align centre",
+  "По правому краю": "Align right",
+  "Подсветка и рамка": "Soft highlight and outline",
+  "Только значок": "Icon only",
+  "Заливка акцентом": "Accent fill",
+  "Без подсветки": "No highlight",
+  "Общий стиль элементов": "Shared element style",
+  "Выравнивание содержимого": "Content alignment",
+  "Активная кнопка": "Active button",
+  "Цвет акцента": "Accent colour",
+  "Фон мягкой подсветки": "Soft highlight background",
+  "Фон подсветки": "Highlight background",
+  "Реакция на нажатие": "Press feedback",
+  "Вернуть цвета темы": "Restore theme colours",
+  "Элементы наследуют общий стиль. Свои настройки доступны справа у выбранного элемента.": "Elements inherit the shared style. Override it on the right for a selected element.",
+  "Изменить общий стиль элементов": "Change shared element style",
+  "Как у панели": "Inherit from panel",
+  "Цвет состояния": "State colour",
+  "Наследовать подсветку панели": "Inherit panel highlight",
   "Сохранить настройки": "Save settings",
   "Сохраняю настройки панели…": "Saving panel settings…",
   "Сохранение настроек в HA не устанавливает приложение и не меняет Android.": "Saving settings in HA does not install the app or change Android.",
@@ -560,7 +581,7 @@
     contrast:{dark:['#000000','#141414','#ffffff','#d2d2d2','#80e7ff','#003f50'],light:['#ffffff','#edf0f3','#101010','#414141','#004e74','#d0ecff']}
   };
   function palette(c={}){
-    const t=(key,values)=>tr(c,null,key,values);const [bg,surface,text,muted,accent,active]=PALETTES[c.design||'calm']?.[c.theme||'dark']||PALETTES.calm.dark;return {bg,surface,text,muted,accent,active};}
+    const t=(key,values)=>tr(c,null,key,values);const [bg,surface,text,muted,accent,active]=PALETTES[c.design||'calm']?.[c.theme||'dark']||PALETTES.calm.dark;const chosen=color(c.accent_color,accent);return {bg,surface,text,muted,accent:chosen,active:color(c.active_background,c.accent_color?mixHex(chosen,surface):active)};}
   const plainWidget = w => ['thermostat','header','text','clock','window','service_title','service_status','service_schedule'].includes(w.type);
   function styleWidget(w,c){
     const t=(key,values)=>tr(c,null,key,values);const p=palette(c);return {...w,background:plainWidget(w)?p.bg:p.surface,color:['service_status','service_schedule'].includes(w.type)?p.muted:p.text,icon_color:p.muted,radius:c.design==='contrast'?4:c.design==='minimal'?8:16};}
@@ -582,7 +603,7 @@
   function fitBaseWidgets(list,c){
     const t=(key,values)=>tr(c,null,key,values);const size=panelSize(c),sx=size.width/480,sy=size.height/480,k=Math.min(sx,sy);return normalizeWidgets(list).map(w=>normalizeWidget({...w,x:Math.round(w.x*sx),y:Math.round(w.y*sy),w:Math.round(w.w*sx),h:Math.round(w.h*sy),font_size:w.font_size*k,label_size:w.label_size*k,icon_size:w.icon_size*k,radius:w.radius*k},0,c));}
   function themeStyle(el,c){
-    const t=(key,values)=>tr(c,null,key,values);const p=palette(c),size=panelSize(c);for(const [name,value] of Object.entries({bg:p.bg,surface:p.surface,text:p.text,muted:p.muted,accent:p.accent,active:p.active,u:480/size.width+'cqi'}))el.style.setProperty('--'+name,value);el.dataset.design=c.design||'calm';el.style.colorScheme=c.theme==='light'?'light':'dark';}
+    const t=(key,values)=>tr(c,null,key,values);const p=palette(c),size=panelSize(c);for(const [name,value] of Object.entries({bg:p.bg,surface:p.surface,text:p.text,muted:p.muted,accent:p.accent,active:p.active,u:480/size.width+'cqi'}))el.style.setProperty('--'+name,value);el.dataset.design=c.design||'calm';el.style.colorScheme=c.theme==='light'?'light':'dark';applyVisualTheme(el,c,p);}
   const responsiveCss = css => css.replace(/(-?(?:\d*\.)?\d+)cqi/g,(_,n)=>`calc(${n} * var(--u,1cqi))`);
   // Keep buttons and focus alive when HA pushes a new state between pointerdown and click.
   function patchMarkup(container,html){
@@ -669,6 +690,23 @@
     return list;
   }
   const ALARM_NAMES={disarmed:'Снята с охраны',armed_home:'Охрана: дома',armed_away:'Охрана: никого нет',armed_night:'Ночная охрана',armed_vacation:'Охрана: отпуск',armed_custom_bypass:'Особая охрана',arming:'Постановка на охрану',pending:'Ожидание',triggered:'Тревога',disarming:'Снятие с охраны'};
+  const INDICATOR_FONT_CACHE=new Map();let indicatorMeasureContext;
+  function indicatorTextSize(w,text){
+    const key=JSON.stringify([text,w.w,w.h,w.font_size,w.label_size,w.icon,w.icon_size]);if(INDICATOR_FONT_CACHE.has(key))return INDICATOR_FONT_CACHE.get(key);
+    // Grid padding and gap in logical pixels, matching the 480-wide reference layout.
+    const padX=1.7*4.8,padY=1.3*4.8,gap=1.2*4.8;
+    const width=Math.max(1,w.w-2*padX),height=Math.max(8,w.h-2*padY-gap-Math.max(w.label_size*1.2,w.icon?w.icon_size:0));
+    try{indicatorMeasureContext=indicatorMeasureContext||document.createElement('canvas').getContext('2d');}catch(_){}
+    let result=8;
+    for(let size=Math.min(w.font_size,height/1.15);size>=8;size-=.5){
+      if(indicatorMeasureContext)indicatorMeasureContext.font=`500 ${size}px system-ui,sans-serif`;
+      const measure=s=>indicatorMeasureContext?indicatorMeasureContext.measureText(s).width:s.length*size*.65;
+      let lines=1,line=0;const space=measure(' ');
+      for(const word of String(text).split(/\s+/)){const length=measure(word);if(length>width){if(line){lines++;line=0;}lines+=Math.ceil(length/width)-1;line=length%width||width;}else if(line&&line+space+length>width){lines++;line=length;}else line+=(line?space:0)+length;}
+      if(lines*size*1.15<=height){result=size;break;}
+    }
+    if(INDICATOR_FONT_CACHE.size>=512)INDICATOR_FONT_CACHE.clear();INDICATOR_FONT_CACHE.set(key,result);return result;
+  }
   const ALARM_ACTIONS={alarm_disarm:{title:'Снять с охраны',state:'disarmed'},alarm_arm_home:{title:'Охрана: дома',state:'armed_home'},alarm_arm_away:{title:'Охрана: никого нет',state:'armed_away'},alarm_arm_night:{title:'Ночная охрана',state:'armed_night'},alarm_arm_vacation:{title:'Охрана: отпуск',state:'armed_vacation'},alarm_arm_custom_bypass:{title:'Особая охрана',state:'armed_custom_bypass'}};
   function initialWidgets(c) {
     const t=(key,values)=>tr(c,null,key,values);
@@ -690,39 +728,42 @@
     const t=(key,values)=>tr(c,hass,key,values);
     const state=hass?.states?.[w.entity], a=state?.attributes||{}, valid=isValid(state), on=valid&&!['off','closed','idle'].includes(state.state);
     const label=widgetLabel(w,hass,c), ico=widgetIcon(w.icon);
+    const leadingIco=ico?`<span class="gw-leading-icon">${ico}</span>`:'';
     const name=`<span class="gw-name">${esc(label)}</span>`, power=`<button data-action="toggle" class="gw-power" aria-label="${esc(label)}${esc(t(": включить / выключить"))}" aria-pressed="${on}" ${valid?'':'disabled'}>${widgetIcon('mdi:power')}</button>`;
     const num=(v,d=0)=>formatNumber(v,d,c,hass);
     let body='';
     if(w.type==='header')body=`${ico}<div class="gw-title"><strong>${esc(label)}</strong><small>${esc(w.subtitle??t("Климат и комфорт"))}</small></div>`;
     else if(w.type==='settings')body=`<button class="gw-fill" data-action="settings" aria-label="${esc(t("Служебное меню"))}">${ico}${w.label?name:''}</button>`;
-    else if(w.type==='service_back'||w.type==='service_clock'||w.type==='service_exit')body=`<button class="gw-fill" data-action="${w.type}" aria-label="${esc(widgetLabel(w,hass,c))}">${ico}${w.type==='service_back'&&!w.label?'':name}</button>`;
+    else if(w.type==='service_back'||w.type==='service_clock'||w.type==='service_exit')body=`<button class="gw-fill" data-action="${w.type}" aria-label="${esc(widgetLabel(w,hass,c))}">${w.type==='service_back'?ico:leadingIco}${w.type==='service_back'&&!w.label?'':name}</button>`;
     else if(w.type==='service_title')body=`${ico}<strong class="gw-text">${esc(w.label||c.service_menu?.title||t("Служебное меню"))}</strong>`;
     else if(w.type==='service_status')body=`${ico}<span class="gw-text">${esc(c._native?.owner?(c._native.locked?t("Выход и настройки защищены PIN"):t("Защита выключена")):t("Защита управляется на самой панели"))}</span>`;
     else if(w.type==='service_schedule')body=`${ico}<span class="gw-text">${esc(t("Ночные часы: {0}–{1}\nПосле {2} с без касаний",{0:c.night_start||'00:00',1:c.night_end||'08:00',2:c.idle_seconds||60}))}</span>`;
-    else if(w.type==='service_lock')body=`<button class="gw-fill gw-lock" data-action="service_lock" role="switch" aria-checked="${!!c._native?.locked}" ${c._native?.owner?'':'disabled'}>${ico}${name}<span class="gw-toggle"></span></button>`;
-    else if(w.type==='service_pin'){const seconds=Number(c._native?.pinGraceSeconds)||0,grace=seconds>0?formatNumber(seconds<60?seconds:seconds/60,0,c,hass)+' '+t(seconds<60?'с':'мин'):t("Запрашивать каждый раз");body=`<button class="gw-fill gw-security" data-action="service_pin" ${c._native?.pinUiVersion>=2?'':'disabled'}>${ico}<span>${name}<small>${esc(c._native?.pinUiVersion>=2?(seconds>0?t("Не запрашивать: "):'')+grace:t("Настраивается на самой панели"))}</small></span></button>`;}
+    else if(w.type==='service_lock')body=`<button class="gw-fill gw-lock" data-action="service_lock" role="switch" aria-checked="${!!c._native?.locked}" ${c._native?.owner?'':'disabled'}>${leadingIco}${name}<span class="gw-toggle"></span></button>`;
+    else if(w.type==='service_pin'){const seconds=Number(c._native?.pinGraceSeconds)||0,grace=seconds>0?formatNumber(seconds<60?seconds:seconds/60,0,c,hass)+' '+t(seconds<60?'с':'мин'):t("Запрашивать каждый раз");body=`<button class="gw-fill gw-security" data-action="service_pin" ${c._native?.pinUiVersion>=2?'':'disabled'}>${leadingIco}<span>${name}<small>${esc(c._native?.pinUiVersion>=2?(seconds>0?t("Не запрашивать: "):'')+grace:t("Настраивается на самой панели"))}</small></span></button>`;}
     else if(w.type==='service_links')body=`<div class="gw-links">${(c.service_menu?.links||[]).map(id=>c.pages?.find(p=>p.id===id)).filter(Boolean).map(p=>`<button data-action="service_link" data-target="${esc(p.id)}">${ico}${esc(p.title)}</button>`).join('')}</div>`;
-    else if(w.type==='navigation')body=`<button class="gw-fill" data-action="navigate">${ico}${name}</button>`;
-    else if(w.type==='alarm'||w.type==='keypad')body=`<button class="gw-fill gw-security" data-action="${w.type}" ${w.type==='alarm'&&!valid?'disabled':''}>${ico}<span>${name}<small>${esc(w.type==='alarm'?(valid?(ALARM_NAMES[state.state]?t(ALARM_NAMES[state.state]):state.state):t("Выберите сигнализацию")):t("Ввести код"))}</small></span></button>`;
+    else if(w.type==='navigation')body=`<button class="gw-fill" data-action="navigate">${leadingIco}${name}</button>`;
+    else if(w.type==='alarm'||w.type==='keypad')body=`<button class="gw-fill gw-security" data-action="${w.type}" ${w.type==='alarm'&&!valid?'disabled':''}>${leadingIco}<span>${name}<small>${esc(w.type==='alarm'?(valid?(ALARM_NAMES[state.state]?t(ALARM_NAMES[state.state]):state.state):t("Выберите сигнализацию")):t("Ввести код"))}</small></span></button>`;
     else if(w.type==='thermostat'){
       const temp=w.temperature_entity?hass?.states?.[w.temperature_entity]:null;
       const current=w.temperature_entity?(isValid(temp)?temp.state:null):a.current_temperature;
       const temperatureUnit=temp?.attributes?.unit_of_measurement||a.unit_of_measurement||hass?.config?.unit_system?.temperature||'°C';
       body=`<small>${esc(label)}</small><strong class="gw-value">${num(current,1)}<sup>${esc(temperatureUnit)}</sup></strong><div class="gw-adjust"><button data-action="step" data-direction="-1" aria-label="${esc(t("Уменьшить температуру"))}" ${valid?'':'disabled'}>${widgetIcon('mdi:minus')}</button><span><small>${esc(t("Желаемая"))}</small><b>${num(a.temperature,1)}°</b></span><button data-action="step" data-direction="1" aria-label="${esc(t("Увеличить температуру"))}" ${valid?'':'disabled'}>${widgetIcon('mdi:plus')}</button></div>`;
     }else if(w.type==='sensor'){
-      const n=Number(state?.state), value=valid?(Number.isFinite(n)?num(n,clamp(finite(w.decimals,0),0,3)):state.state):'—';
-      body=`<small>${ico}${esc(label)}</small><strong class="gw-value">${esc(value)}<em>${esc(w.unit||a.unit_of_measurement||'')}</em></strong>`;
+      const raw=String(state?.state??''),n=Number(raw),numeric=valid&&raw.trim()!==''&&Number.isFinite(n),alarm=w.entity?.startsWith('alarm_control_panel.');
+      const value=valid?(numeric?num(n,clamp(finite(w.decimals,0),0,3)):alarm&&ALARM_NAMES[raw]?t(ALARM_NAMES[raw]):raw||'—'):alarm?t('Недоступно'):'—';
+      const text=!numeric&&value!=='—',textStyle=text?`font-size:${indicatorTextSize(w,value)/(panelSize(c).width/100)}cqi`:'';
+      body=`<small>${ico}${esc(label)}</small><strong class="gw-value${text?' gw-state-value':''}" ${text?`style="${textStyle}" title="${esc(value)}"`:''}>${esc(value)}${numeric?`<em>${esc(w.unit||a.unit_of_measurement||'')}</em>`:''}</strong>`;
     }else if(w.type==='light'||w.type==='humidifier'){
       const tap=(part,content,cls)=>{const action=deviceAction(w,part);return action==='none'?`<span class="${cls} gw-static">${content}</span>`:`<button class="${cls}" data-action="${action}" aria-label="${esc(label+': '+DEVICE_ACTIONS[action])}" ${action==='toggle'&&!valid?'disabled':''}>${content}</button>`;};
       body=(ico?tap('icon',ico,'gw-device-icon'):'')+tap('tap',`<span>${name}<small>${valid?(w.type==='humidifier'?(a.water_level!=null&&Number.isFinite(Number(a.water_level))?t("Вода ")+esc(a.water_level)+'%':on?t("Включён"):t("Выключен")):on?t("Включён"):t("Выключен")):t("Недоступен")}</small></span>`,'gw-device-label');
-      if(w.type==='humidifier'&&w.show_mode!==false&&selectedDeviceControls(w,hass,false,c).some(c=>c.key==='mode'))body+=`<button class="gw-mode" data-action="modes" ${valid?'':'disabled'}>${esc(MODE_NAMES[a.preset_mode||a.mode]?t(MODE_NAMES[a.preset_mode||a.mode]):a.preset_mode||a.mode||t("Режим"))}${widgetIcon('mdi:chevron-down')}</button>`;
+      if(w.type==='humidifier'&&w.show_mode!==false&&selectedDeviceControls(w,hass,false,c).some(c=>c.key==='mode'))body+=`<button class="gw-mode" data-action="modes" ${valid?'':'disabled'}><span class="gw-mode-label">${esc(MODE_NAMES[a.preset_mode||a.mode]?t(MODE_NAMES[a.preset_mode||a.mode]):a.preset_mode||a.mode||t("Режим"))}</span>${widgetIcon('mdi:chevron-down')}</button>`;
       if(w.show_power!==false)body+=power;
-    }else if(w.type==='button')body=`<button class="gw-fill" data-action="toggle" aria-pressed="${on}" ${valid?'':'disabled'}>${ico}${name}</button>`;
+    }else if(w.type==='button')body=`<button class="gw-fill" data-action="toggle" aria-pressed="${on}" ${valid?'':'disabled'}>${leadingIco}${name}</button>`;
     else if(w.type==='window')body=`${ico}<span>${esc(label)}: ${valid?(state.state==='on'?t("открыто"):t("закрыто")):t("нет данных")}</span>`;
     else if(w.type==='clock')body=`<strong class="gw-value">${esc(new Intl.DateTimeFormat(localeFor(c,hass),{timeZone:timezoneFor(c,hass),hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date()))}</strong>${w.show_date===false?'':`<small>${esc(new Intl.DateTimeFormat(localeFor(c,hass),{timeZone:timezoneFor(c,hass),day:'numeric',month:'long'}).format(new Date()))}</small>`}`;
     else if(w.type==='text')body=`${ico}<span class="gw-text">${esc(w.text??w.label??t("Ваш текст"))}</span>`;
     const size=panelSize(c),unit=size.width/100;
-    const style=`left:${100*w.x/size.width}%;top:${100*w.y/size.height}%;width:${100*w.w/size.width}%;height:${100*w.h/size.height}%;--wf:${w.font_size/unit}cqi;--wl:${w.label_size/unit}cqi;--wi:${w.icon_size/unit}cqi;--wr:${w.radius/unit}cqi;--wb:${w.background};--wc:${w.color};--wic:${w.icon_color}`;
+    const style=`left:${100*w.x/size.width}%;top:${100*w.y/size.height}%;width:${100*w.w/size.width}%;height:${100*w.h/size.height}%;--wf:${w.font_size/unit}cqi;--wl:${w.label_size/unit}cqi;--wi:${w.icon_size/unit}cqi;--wr:${w.radius/unit}cqi;--wb:${w.background};--wc:${w.color};--wic:${w.icon_color};${widgetVisualStyle(w,c)}`;
     return `<div class="grid-widget gw-${w.type}${w.visible?'':' gw-hidden'}" style="${style}" data-widget-id="${esc(w.id)}"><div class="gw-content">${body}</div></div>`;
   }
   const GRID_CSS=responsiveCss(`
@@ -732,6 +773,77 @@
     [data-design=contrast] .grid-widget{outline:1px solid var(--muted)}[data-design=minimal] .grid-widget{box-shadow:none}
     .grid-widget .gw-device-icon{flex-shrink:0;width:max(9.2cqi,var(--wi));height:100%;padding:0;background:none}.gw-device-label.gw-static{display:flex;align-items:center;height:100%;flex:1}.gw-device-icon.gw-static{display:flex;align-items:center;justify-content:center}.gw-static{cursor:default}
     .gw-header .gw-content{justify-content:flex-start}.gw-header .gw-title{flex:1}.gw-service_title .gw-text,.gw-service_status .gw-text,.gw-service_schedule .gw-text{min-width:0}
+  `);
+
+    const CONTENT_ALIGNMENTS={left:'По левому краю',center:'По центру',right:'По правому краю'};
+  const ACTIVE_STYLES={soft:'Подсветка и рамка',icon:'Только значок',solid:'Заливка акцентом',none:'Без подсветки'};
+  function mixHex(foreground,background,amount=.13){
+    const rgb=value=>{let hex=value.slice(1);if(hex.length===3)hex=[...hex].map(c=>c+c).join('');return /^[0-9a-f]{6}$/i.test(hex)?hex.match(/../g).map(n=>parseInt(n,16)):null;};
+    const a=rgb(foreground),b=rgb(background);return a&&b?'#'+a.map((n,i)=>Math.round(n*amount+b[i]*(1-amount)).toString(16).padStart(2,'0')).join(''):background;
+  }
+  function onAccent(value){
+    let hex=value.slice(1);if(hex.length===3)hex=[...hex].map(c=>c+c).join('');
+    if(!/^[0-9a-f]{6}$/i.test(hex))return '#101418';
+    const a=hex.match(/../g).map(n=>parseInt(n,16)/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4),l=a[0]*.2126+a[1]*.7152+a[2]*.0722;
+    return (l+.05)/(.007+.05)>(1.05)/(l+.05)?'#101418':'#ffffff';
+  }
+  function readableAccent(accent,background,minimum=3){
+    const luminance=value=>{let hex=value.slice(1);if(hex.length===3)hex=[...hex].map(c=>c+c).join('');if(!/^[0-9a-f]{6}$/i.test(hex))return null;const rgb=hex.match(/../g).map(n=>parseInt(n,16)/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4);return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722;};
+    const base=luminance(background);if(base==null)return accent;
+    const contrast=value=>{const l=luminance(value);return l==null?0:(Math.max(l,base)+.05)/(Math.min(l,base)+.05);};
+    if(contrast(accent)>=minimum)return accent;const target=contrast('#000000')>contrast('#ffffff')?'#000000':'#ffffff';
+    for(let step=1;step<=20;step++){const candidate=mixHex(target,accent,step/20);if(contrast(candidate)>=minimum)return candidate;}return target;
+  }
+  // An initial fill/text token lets icon-only styles keep each control's idle appearance.
+  function visualState(c={},w={}){
+    const p=palette(c),style=Object.hasOwn(ACTIVE_STYLES,w.active_style)?w.active_style:Object.hasOwn(ACTIVE_STYLES,c.active_style)?c.active_style:'soft';
+    const accent=color(w.active_color,p.accent),soft=color(w.active_background,w.active_color?mixHex(accent,p.surface):p.active),solid=style==='solid',readable=readableAccent(accent,style==='soft'?soft:color(w.background,p.surface));
+    return {'--state-accent':readable,'--on-state-accent':onAccent(accent),'--selected-bg':style==='soft'?soft:solid?accent:'initial','--selected-text':solid?onAccent(accent):style==='soft'?readableAccent(color(w.color,p.text),soft,4.5):'initial','--selected-icon':solid?onAccent(accent):style==='none'?color(w.icon_color,p.muted):readable,'--selected-shadow':['soft','solid'].includes(style)?'inset 0 0 0 1px '+(solid?accent:readable):'none','--switch-on':style==='none'?p.muted:accent};
+  }
+  function widgetVisualStyle(w,c){
+    const alignment=Object.hasOwn(CONTENT_ALIGNMENTS,w.content_align)?w.content_align:Object.hasOwn(CONTENT_ALIGNMENTS,c.content_align)?c.content_align:'left';
+    return Object.entries({...visualState(c,w),'--content-align':alignment,'--content-justify':{left:'flex-start',center:'center',right:'flex-end'}[alignment],'--content-items':{left:'flex-start',center:'center',right:'flex-end'}[alignment]}).map(([name,value])=>name+':'+value).join(';');
+  }
+  function applyVisualTheme(el,c,p){
+    const radius=c.design==='contrast'?.8:c.design==='minimal'?1.7:2.5;
+    for(const [name,value] of Object.entries({...visualState(c),'--on-accent':onAccent(p.accent),'--control-radius':`calc(${radius} * var(--u,1cqi))`,'--control-gap':'calc(1.7 * var(--u,1cqi))','--control-inset':'calc(2 * var(--u,1cqi))'}))el.style.setProperty(name,value);
+    el.dataset.pressFeedback=c.press_feedback===false?'none':'soft';
+  }
+  function applyWidgetVisualTheme(el,w,c){
+    const p=palette(c),accent=color(w.active_color,p.accent);
+    for(const [name,value] of Object.entries({...visualState(c,{active_style:w.active_style,active_color:w.active_color,active_background:w.active_background}),'--accent':accent,'--on-accent':onAccent(accent)}))el.style.setProperty(name,value);
+  }
+  const VISUAL_UI_CSS=responsiveCss(`
+    .screen button,.canvas .grid-widget button{transition:background-color .14s ease,color .14s ease,box-shadow .14s ease;-webkit-tap-highlight-color:transparent}
+    .screen button:focus-visible,.screen input:focus-visible,.canvas .grid-widget button:focus-visible{outline-color:var(--state-accent,var(--accent))}
+    .screen[data-press-feedback=soft] button:active:not(:disabled){filter:brightness(.93)}
+    .screen[data-press-feedback=none] button:active{filter:none}
+    .screen button:is([aria-pressed=true],[aria-selected=true],[aria-checked=true]):not([data-color-hue]),.canvas .grid-widget button:is([aria-pressed=true],[aria-selected=true],[aria-checked=true]){background:var(--selected-bg,var(--button-rest-bg,var(--surface)));color:var(--selected-text,var(--button-rest-color,inherit));box-shadow:var(--selected-shadow);border-color:transparent}
+    .screen button:is([aria-pressed=true],[aria-selected=true],[aria-checked=true]):not([data-color-hue]) ha-icon,.canvas .grid-widget button:is([aria-pressed=true],[aria-selected=true],[aria-checked=true]) ha-icon{color:var(--selected-icon)}
+    .screen .alarm-mode-list button,.screen .power,.screen .heat{--button-rest-color:var(--muted)}
+    .screen .detail-toggle,.screen .detail-command,.grid-widget .gw-fill{--button-rest-bg:transparent}
+    .screen .gw-power,.screen .gw-mode,.screen .power,.screen .mode{--button-rest-bg:var(--bg)}
+    .screen .detail-toggle[aria-pressed=true] .detail-action-icon{background:var(--selected-bg,var(--bg));color:var(--selected-icon)}
+    .screen .detail-toggle[aria-pressed=true] .detail-switch,.grid-widget .gw-lock[aria-checked=true] .gw-toggle{background:var(--switch-on)}
+    .screen .detail-toggle[aria-pressed=true] .detail-switch:after,.grid-widget .gw-lock[aria-checked=true] .gw-toggle:after{background:var(--on-state-accent)}
+    .screen .alarm-primary,.screen .pin-entry>[data-pin-submit]{background:var(--accent);color:var(--on-accent)}
+    .screen .detail-option,.screen .detail-select-trigger,.screen .detail-picker-list button,.screen .alarm-mode-list button,.screen .alarm-primary,.screen .pin-pad button,.screen .pin-entry>[data-pin-submit],.grid-widget button{border-radius:var(--control-radius);gap:var(--control-gap)}
+    .grid-widget .gw-content{justify-content:var(--content-justify);text-align:var(--content-align)}
+    .grid-widget .gw-fill{justify-content:var(--content-justify);text-align:var(--content-align)}
+    .grid-widget .gw-text{text-align:var(--content-align)}
+    .grid-widget .gw-device-label{justify-content:var(--content-justify)!important;text-align:var(--content-align)}
+    .grid-widget .gw-device-label>span,.grid-widget .gw-security>span,.grid-widget .gw-title{align-items:var(--content-items);text-align:var(--content-align);min-width:0}
+    .grid-widget .gw-title>strong,.grid-widget .gw-device-label .gw-name{max-width:100%}
+    .grid-widget .gw-leading-icon{display:flex;align-items:center!important;justify-content:center;flex-shrink:0;width:max(9.2cqi,var(--wi));height:100%}
+    .grid-widget .gw-mode{min-width:0;max-width:38%;flex-shrink:1}.gw-mode-label{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .grid-widget .gw-security .gw-name{max-width:100%}.grid-widget .gw-security small{line-height:1.35;white-space:normal}
+    .grid-widget .gw-lock{justify-content:var(--content-justify)!important}.grid-widget .gw-lock .gw-name{text-align:var(--content-align)}
+    .grid-widget .gw-lock .gw-toggle{margin-inline-end:var(--control-inset)}
+    .gw-thermostat .gw-content,.gw-sensor .gw-content,.gw-clock .gw-content{align-items:var(--content-items);justify-content:center}
+    .gw-sensor .gw-state-value{white-space:normal;overflow-wrap:anywhere;line-height:1.15;max-width:100%}
+    .gw-thermostat .gw-adjust{align-self:stretch}.gw-settings .gw-fill,.gw-service_back .gw-fill{justify-content:center}
+    .screen .overlay header strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+    @media(prefers-reduced-motion:reduce){.screen button,.canvas .grid-widget button{transition:none}}
   `);
 
     // Geometry uses logical canvas pixels; the editor converts a screen-pixel tolerance.
@@ -844,7 +956,10 @@
     };
     let body='';
     if(c.kind==='range')body=input(c.key,clamp(finite(value,c.min),c.min,c.max),c.min,c.max,c.step,c.unit,c.key==='color_temp'?'temperature-range':'',c.key==='color_temp'?'linear-gradient(90deg,#eea568,#f6e5c8 50%,#b5d9ff)':'');
-    else if(c.kind==='select')body=`<label class="detail-select"><span>${esc(c.label)}</span><span class="detail-select-field"><select data-device-control="${esc(c.key)}" data-value="${esc(value||'')}" aria-label="${esc(c.label)}" ${disabledAttr}><option value="" disabled ${value?'':'selected'}>${esc(t("Выберите"))}</option>${c.options.map(o=>`<option value="${esc(o)}" ${o===value?'selected':''}>${esc(['mode','direction'].includes(c.key)?modeLabel(o,config,hass):o)}</option>`).join('')}</select>${widgetIcon('mdi:chevron-down')}</span></label>`;
+    else if(c.kind==='select'){
+      const title=o=>['mode','direction'].includes(c.key)?modeLabel(o,config,hass):o;
+      body=`<div class="detail-select"><span>${esc(c.label)}</span>${c.options.length<=4?`<div class="detail-options" data-choice-count="${c.options.length}" role="group" aria-label="${esc(c.label)}">${c.options.map(o=>`<button class="detail-option" data-choice-key="${esc(c.key)}" data-choice-value="${esc(o)}" aria-pressed="${o===value}" ${disabledAttr}><span>${esc(title(o))}</span><span class="choice-check" aria-hidden="true"></span></button>`).join('')}</div>`:`<button class="detail-select-trigger" data-choice-open="${esc(c.key)}" aria-haspopup="dialog" aria-label="${esc(c.label)}" ${disabledAttr}><span>${esc(value?title(value):t('Выберите'))}</span>${widgetIcon('mdi:chevron-down')}</button>`}</div>`;
+    }
     else if(c.kind==='color'){
       const hue=drafts.color_hue?.value??value?.[0]??0,sat=drafts.color_sat?.value??value?.[1]??100;
       const safeHue=clamp(finite(hue,0),0,360),safeSat=clamp(finite(sat,100),0,100);
@@ -862,6 +977,41 @@
     if(['button','input_button'].includes(domain))return {key,label,kind:'button'};
     return {key,label,kind:'read',value:isValid(state)?state.state+(a.unit_of_measurement?' '+a.unit_of_measurement:''):t("Недоступно")};
   }
+  const DEVICE_CHOICE_UI={
+    deviceChoiceControl(key){
+      const info=this.deviceDetails;if(!info)return null;const w=info.widget;
+      const item=detailExtras(w).find(e=>'extra:'+e.entity===key);
+      const control=item?extraControl(w,item,this._hass,this.config):selectedDeviceControls(w,this._hass,info.onlyModes,this.config).find(c=>c.key===key);
+      return control?.kind==='select'?{control,disabled:item?!extraAvailable(item.entity,this._hass):!isValid(this._hass?.states[w.entity])}:null;
+    },
+    chooseDeviceOption(key,value){
+      const found=this.deviceChoiceControl(key);if(!found||found.disabled||!found.control.options.includes(value))return;
+      const quick=this.deviceDetails.onlyModes;this.lastTouch=Date.now();this.applyDeviceControl(key,value);
+      if(quick)this.close();else this.dismissDeviceChoice();
+    },
+    openDeviceChoice(key){
+      const found=this.deviceChoiceControl(key);if(!found||found.disabled)return;
+      this.deviceChoice={key,returnFocus:[...this.all('[data-choice-open]')].find(b=>b.dataset.choiceOpen===key)};this.lastTouch=Date.now();this.refreshDeviceChoice();
+      requestAnimationFrame(()=>{if(this.deviceChoice?.key===key)this.q('[data-choice-picker] [tabindex="0"]')?.focus({preventScroll:true});});
+    },
+    dismissDeviceChoice(restoreFocus=true){
+      const trigger=this.deviceChoice?.returnFocus;this.deviceChoice=null;const picker=this.q('[data-choice-picker]');if(picker)picker.hidden=true;
+      const body=this.q('[data-grid-details]'),header=this.q('[data-overlay="grid-details"]>header');if(body)body.inert=false;if(header)header.inert=false;
+      if(restoreFocus&&trigger?.isConnected&&!trigger.disabled)trigger.focus({preventScroll:true});
+    },
+    refreshDeviceChoice(){
+      if(!this.deviceChoice)return;const found=this.deviceChoiceControl(this.deviceChoice.key);if(!found){this.dismissDeviceChoice();return;}
+      const {control:c,disabled}=found,key=c.key,value=this.deviceDrafts[key]?.value??c.value;
+      let picker=this.q('[data-choice-picker]');
+      if(!picker){picker=document.createElement('section');picker.className='detail-picker';picker.dataset.choicePicker='';picker.setAttribute('role','dialog');picker.setAttribute('aria-modal','true');picker.setAttribute('aria-labelledby','device-choice-title');this.q('[data-overlay="grid-details"]').append(picker);
+        picker.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;if(b.hasAttribute('data-choice-cancel')){if(this.deviceDetails?.onlyModes)this.close();else this.dismissDeviceChoice();}else if(b.dataset.choiceKey)this.chooseDeviceOption(b.dataset.choiceKey,b.dataset.choiceValue);});
+        picker.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();if(this.deviceDetails?.onlyModes)this.close();else this.dismissDeviceChoice();return;}const list=[...picker.querySelectorAll('[role=option]:not(:disabled)')],index=list.indexOf(e.target);if(index<0||!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;e.preventDefault();const next=e.key==='Home'?0:e.key==='End'?list.length-1:(index+(e.key==='ArrowDown'?1:-1)+list.length)%list.length;list.forEach((b,i)=>b.tabIndex=i===next?0:-1);list[next]?.focus();});
+      }
+      const selected=c.options.includes(value)?value:c.options[0];
+      patchMarkup(picker,`<header><button class="icon" data-choice-cancel aria-label="${esc(this.t('Назад'))}">${widgetIcon('mdi:arrow-left')}</button><strong id="device-choice-title">${esc(c.label)}</strong></header><p class="device-summary">${esc(widgetLabel(this.deviceDetails.widget,this._hass,this.config))}</p><div class="detail-picker-list" role="listbox" aria-label="${esc(c.label)}">${c.options.map(o=>`<button role="option" aria-selected="${o===value}" tabindex="${o===selected?0:-1}" data-choice-key="${esc(key)}" data-choice-value="${esc(o)}" ${disabled?'disabled':''}><span>${esc(['mode','direction'].includes(key)?modeLabel(o,this.config,this._hass):o)}</span><span class="choice-check" aria-hidden="true"></span></button>`).join('')}</div>`);
+      picker.hidden=false;this.q('[data-grid-details]').inert=true;this.q('[data-overlay="grid-details"]>header').inert=true;
+    }
+  };
   const DEVICE_DETAILS_CSS=`
     .screen{--detail-radius:3.3cqi;--detail-line:#78859338}
     .screen[data-design=minimal]{--detail-radius:1.7cqi}
@@ -883,10 +1033,7 @@
     .detail-range input:disabled{opacity:.45;cursor:default}
     .range-ends{grid-column:1/-1;display:flex;justify-content:space-between;color:var(--muted);font-size:2.5cqi;line-height:1.2;margin-top:-1cqi}
     .detail-select{display:flex;flex-direction:column;gap:2cqi;font-weight:500}
-    .detail-select-field{position:relative;display:flex;align-items:center;min-width:0}
-    .detail-select select{appearance:none;-webkit-appearance:none;font:inherit;font-weight:400;min-height:11.7cqi;width:100%;color:var(--text);background:var(--bg);border:1px solid var(--detail-line);border-radius:2.5cqi;padding:2cqi 10cqi 2cqi 3cqi;text-overflow:ellipsis;cursor:pointer}
-    .detail-select-field>ha-icon{position:absolute;right:3cqi;pointer-events:none;--mdc-icon-size:4.6cqi;color:var(--muted)}
-    .detail-toggle,.detail-command{display:flex;width:100%;justify-content:flex-start;gap:2.5cqi;min-height:10cqi;padding:0;background:transparent;border-radius:2cqi;text-align:left}
+    .detail-toggle,.detail-command{display:flex;width:100%;justify-content:flex-start;gap:2.5cqi;min-height:12.5cqi;padding:1.3cqi var(--control-inset,2cqi);box-sizing:border-box;background:transparent;border-radius:2cqi;text-align:left}
     .detail-action-icon{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:9.2cqi;height:9.2cqi;border-radius:2.5cqi;background:var(--bg);color:var(--muted)}
     .detail-action-icon ha-icon{--mdc-icon-size:5cqi}
     .detail-action-text{display:flex;flex:1;min-width:0;flex-direction:column;gap:.7cqi;font-size:3.3cqi;font-weight:500;line-height:1.3}
@@ -905,6 +1052,14 @@
     .color-swatches button{min-height:0;min-width:0;height:auto;aspect-ratio:1;padding:0;border:.6cqi solid var(--surface);border-radius:50%;background:var(--swatch);box-shadow:0 0 0 1px var(--detail-line)}
     .color-swatches button[aria-pressed=true]{outline:2px solid var(--text);outline-offset:1px}
     .detail-control[data-control-id=color] .detail-range+.detail-range{border-top:1px solid var(--detail-line);margin-top:2.5cqi;padding-top:2.5cqi}
+    .detail-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.7cqi}.detail-options[data-choice-count="3"]{grid-template-columns:repeat(3,minmax(0,1fr))}.detail-options[data-choice-count="1"]{grid-template-columns:1fr}.detail-options .detail-option{flex:1 1 calc(50% - 1.7cqi);min-width:0;min-height:11.7cqi;padding:2.3cqi 2.5cqi;background:var(--bg);border-radius:2.4cqi;justify-content:space-between;gap:1.5cqi;font-size:3.2cqi;text-align:left;--button-rest-bg:var(--bg)}
+    .detail-option>span:first-child,.detail-select-trigger>span{min-width:0;overflow-wrap:anywhere;line-height:1.35}
+    .choice-check{flex-shrink:0;width:4.2cqi;height:4.2cqi;border:1px solid var(--muted);border-radius:50%;display:inline-flex;align-items:center;justify-content:center;color:var(--state-accent,var(--accent))}
+    .choice-check:after{content:'';width:2.1cqi;height:2.1cqi;background:currentColor;border-radius:50%;opacity:0}
+    [aria-pressed=true]>.choice-check,[aria-selected=true]>.choice-check{border-color:currentColor;color:var(--selected-icon,var(--accent))}[aria-pressed=true]>.choice-check:after,[aria-selected=true]>.choice-check:after{opacity:1}
+    .detail-select-trigger{display:flex;justify-content:space-between;text-align:left;gap:2cqi;width:100%;min-height:11.7cqi;padding:2.5cqi 3cqi;border-radius:2.4cqi;background:var(--bg);font-size:3.3cqi}.detail-select-trigger ha-icon{--mdc-icon-size:4.6cqi;color:var(--muted)}
+    .detail-picker{position:absolute;inset:0;z-index:9;padding:3.3cqi;background:var(--bg);color:var(--text);display:flex;flex-direction:column;gap:2.5cqi}.detail-picker[hidden]{display:none}.detail-picker header{flex-shrink:0;gap:2.5cqi}.detail-picker>.device-summary{margin:0 0 .5cqi}.detail-picker-list{min-height:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;display:flex;flex-direction:column;gap:2cqi;padding:1px 1px 2cqi;scrollbar-width:thin;scrollbar-color:var(--muted) transparent}
+    .detail-picker-list button{flex-shrink:0;display:flex;justify-content:space-between;gap:3cqi;min-height:12.5cqi;padding:3cqi;border-radius:3cqi;text-align:left;background:var(--surface);font-size:3.5cqi}.detail-picker-list button>span:first-child{min-width:0;overflow-wrap:anywhere;line-height:1.4}
     @media(prefers-reduced-motion:reduce){.detail-switch:after{transition:none}}
   `;
 
@@ -922,7 +1077,7 @@
   function alarmResponse(promise){let timer;return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('alarm_response_timeout')),30000);})]).finally(()=>clearTimeout(timer));}
   const ALARM_UI={
     openAlarm(w){
-      if(this.preview)return;this.open('security');this.securityWidget=w;this.alarmView={widget:w,mode:null};this.alarmMessage='';
+      if(this.preview)return;this.open('security');applyWidgetVisualTheme(this.q('[data-overlay="security"]'),w,this.config);this.securityWidget=w;this.alarmView={widget:w,mode:null};this.alarmMessage='';
       this.q('[data-security-title]').textContent=widgetLabel(w,this._hass,this.config);this.refreshAlarmView();
     },
     refreshAlarmView(){
@@ -954,7 +1109,7 @@
       this.sendAlarmAction(w,action);
     },
     openKeypad(w,returnTo=null){
-      if(this.preview)return;this.open('security');this.securityWidget=w;this.alarmReturn=returnTo;
+      if(this.preview)return;this.open('security');applyWidgetVisualTheme(this.q('[data-overlay="security"]'),w,this.config);this.securityWidget=w;this.alarmReturn=returnTo;
       this.q('[data-security-title]').textContent=widgetLabel(w,this._hass,this.config);
       const textCode=this._hass?.states[w.entity]?.attributes?.code_format==='text';
       const action=Object.hasOwn(ALARM_ACTIONS,w.alarm_action)?w.alarm_action:'alarm_disarm',box=this.q('[data-security-content]');
@@ -1074,7 +1229,7 @@
   const PROVISION_CSS=`.android-setup{color-scheme:dark;background:#17212b;color:#edf2f7;border:1px solid #526273;border-radius:16px;width:min(760px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;font:15px/1.6 system-ui,sans-serif}.android-setup::backdrop{background:#060b13cc}.setup-head{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid #394754}.setup-head strong{font-size:21px}.setup-body{padding:12px 20px 24px}.setup-body>p{margin:8px 0 20px}.setup-actions{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0}.setup-info{overflow-wrap:anywhere;background:#101820;border:1px solid #435363;border-radius:10px;padding:14px}.setup-info p{margin:5px 0}.setup-body [data-result]{white-space:pre-wrap;overflow-wrap:anywhere;color:#f4c393;margin:16px 0}.setup-body details{border-top:1px solid #394754;padding-top:14px;color:#b6c6d6;font-size:13px}.setup-body summary{cursor:pointer;font-size:14px}.android-setup .field{display:flex;flex-direction:column;gap:6px;margin:12px 0;color:#c4d2e0}.android-setup input,.android-setup select{background:#101820;color:#edf2f7;border:1px solid #526273;border-radius:7px;padding:10px;font:inherit;min-width:0;width:100%}.android-setup input[type=checkbox]{width:auto}.android-setup button{font:inherit;border:1px solid #526273;background:#263544;color:#edf2f7;border-radius:8px;padding:10px 14px;cursor:pointer}.android-setup button:disabled{opacity:.4;cursor:default}.android-setup .primary{background:#f4b679;color:#211b14;border-color:#f4b679}.android-setup .check{display:flex;gap:10px;align-items:flex-start;margin:16px 0}.android-setup .hint{font-size:13px;color:#9fb2c6}.android-setup .fields-2{display:grid;grid-template-columns:2fr 1fr;gap:12px}.android-trigger{font-size:12px!important}@media(max-width:760px){.android-setup{width:calc(100vw - 12px);max-height:calc(100dvh - 12px)}.android-setup .setup-actions button{width:100%}.topbar{flex-wrap:wrap}}`;
 
   class HmiRoomPanel extends HTMLElement {
-    static get version(){return '0.5.1';}
+    static get version(){return '0.6.0';}
     constructor() {
       super(); this.attachShadow({mode:'open'}); this.lastTouch=Date.now(); this.clockPreview=false; this.clockShown=false; this.busy=false;
       this.onNativeAdmin=()=>this.open('settings'); this.onNativeState=()=>this.refreshNativeState();
@@ -1115,7 +1270,7 @@
     build(){
       this.deviceDetails=null;this.deviceDrafts={};this._language=languageFor(this.config,this._hass);this.lang=this._language;
       const android=!this.preview&&/Android|HmiKiosk/.test(navigator.userAgent);
-      this.shadowRoot.innerHTML=`<style>${CSS}${GRID_CSS}</style>${android?ownedHtml("<dialog aria-label=\"Панель умного дома\">",key=>this.t(key)):'<div class="desktop">'}<main class="screen"><div class="legacy-main">
+      this.shadowRoot.innerHTML=`<style>${CSS}${GRID_CSS}${VISUAL_UI_CSS}</style>${android?ownedHtml("<dialog aria-label=\"Панель умного дома\">",key=>this.t(key)):'<div class="desktop">'}<main class="screen"><div class="legacy-main">
         <header><div><strong class="room"></strong><small>${esc(this.t("Климат и комфорт"))}</small></div><button class="icon" data-settings aria-label="${esc(this.t("Служебное меню"))}">${icon('settings')}</button></header>
         <section class="thermostat"><span class="muted current-label">${esc(this.t("Сейчас в комнате"))}</span><div class="temperature"><span data-current>—</span><small data-temperature-unit>°C</small></div><div class="adjust"><button data-step="-1" aria-label="${esc(this.t("Уменьшить температуру"))}">${icon('minus')}</button><div><small>${esc(this.t("Желаемая"))}</small><strong data-target>—</strong></div><button data-step="1" aria-label="${esc(this.t("Увеличить температуру"))}">${icon('plus')}</button></div></section>
         <section class="air"><div><small>${esc(this.t("Влажность"))}</small><strong><span data-humidity>—</span><em data-unit="humidity">%</em></strong></div><div><small>CO₂</small><strong><span data-co2>—</span><em data-unit="co2">ppm</em></strong></div><div><small>VOC</small><strong><span data-voc>—</span><em data-unit="voc">ppb</em></strong></div></section>
@@ -1155,7 +1310,7 @@
       const details=this.q('[data-grid-details]');
       details.addEventListener('input',e=>{if(e.target.matches('input[type=range][data-device-control]'))this.detailInput(e.target,false);});
       details.addEventListener('change',e=>{if(e.target.matches('input[data-device-control],select[data-device-control]'))this.detailInput(e.target,true);});
-      details.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;if(b.dataset.colorHue!=null)this.applyDeviceControl('color',[Number(b.dataset.colorHue),100]);else if(b.dataset.deviceControl)this.applyDeviceControl(b.dataset.deviceControl);});
+      details.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;if(b.dataset.choiceKey)this.chooseDeviceOption(b.dataset.choiceKey,b.dataset.choiceValue);else if(b.dataset.choiceOpen)this.openDeviceChoice(b.dataset.choiceOpen);else if(b.dataset.colorHue!=null)this.applyDeviceControl('color',[Number(b.dataset.colorHue),100]);else if(b.dataset.deviceControl)this.applyDeviceControl(b.dataset.deviceControl);});
       details.addEventListener('pointerdown',e=>{if(e.target.matches('input[type=range]'))this.detailsEditing=e.target.dataset.deviceControl;});
       details.addEventListener('pointercancel',()=>{if(this.detailsEditing)delete this.deviceDrafts[this.detailsEditing];this.detailsEditing=null;this.refreshDeviceDetails();});
       this.renderServiceMenu();this.renderGrid();
@@ -1253,7 +1408,7 @@
       }
     }
     widgetDetails(w,onlyModes){
-      this.open('grid-details');this.deviceDetails={widget:w,onlyModes:!!onlyModes};this.deviceDrafts={};this.refreshDeviceDetails();
+      this.open('grid-details');applyWidgetVisualTheme(this.q('[data-overlay="grid-details"]'),w,this.config);this.deviceDetails={widget:w,onlyModes:!!onlyModes};this.deviceDrafts={};this.refreshDeviceDetails();if(onlyModes&&this.deviceChoiceControl('mode')?.control.options.length>4)this.openDeviceChoice('mode');
     }
     refreshDeviceDetails(){
       const info=this.deviceDetails,box=this.q('[data-grid-details]');if(!info||!box||this.q('[data-overlay="grid-details"]').hidden)return;
@@ -1269,6 +1424,7 @@
       const showStatus=!valid||info.onlyModes||!controls.some(c=>c.key==='power')||a.water_level!=null||a.current_humidity!=null;
       patchMarkup(box,`${showStatus?`<p class="device-summary" role="status">${esc(status)}</p>`:''}${controls.map(c=>detailControlMarkup(c,!valid,this.deviceDrafts,this.config,this._hass)).join('')}${extraHtml}${!controls.length&&!extras.length?ownedHtml("<p class=\"device-summary\">Параметры не выбраны или недоступны для этого устройства.</p>",key=>this.t(key)):''}`);
       box.querySelectorAll('input[data-value],select[data-value]').forEach(input=>{if(input.dataset.deviceControl!==this.detailsEditing)input.value=input.dataset.value;});
+      this.refreshDeviceChoice();
     }
     detailInput(input,commit){
       if(!this.deviceDetails)return;const key=input.dataset.deviceControl,value=input.type==='range'?Number(input.value):input.value;
@@ -1306,7 +1462,7 @@
     }
     toggle(key,domain){const e=this.entity(key);if(isValid(e))this.service(domain,e.state==='on'?'turn_off':'turn_on',{entity_id:this.config[key]});}
     adjust(direction){const e=this.entity('heating');if(!isValid(e))return;const a=e.attributes;const current=Number(a.temperature);if(!Number.isFinite(current))return;const value=Math.round(Math.max(Number(a.min_temp??5),Math.min(Number(a.max_temp??35),current+direction*Number(a.target_temp_step||.1)))*10)/10;this.service('climate','set_temperature',{entity_id:this.config.heating,temperature:value});}
-    close(){const settings=this.q('[data-overlay="settings"]');if(!this.preview&&settings&&!settings.hidden){try{window.HmiKiosk?.endAdminSession();}catch(_){}}this.deviceDetails=null;this.deviceDrafts={};this.detailsEditing=null;this.securityToken=(this.securityToken||0)+1;this.alarmView=null;this.alarmReturn=null;this.alarmMessage='';this.alarmRequest=null;this.securityWidget=null;const security=this.q('[data-security-content]');if(security){security.textContent='';delete security._markup;}this.all('[data-overlay]').forEach(e=>e.hidden=true);this.lastTouch=Date.now();}
+    close(){this.dismissDeviceChoice(false);const settings=this.q('[data-overlay="settings"]');if(!this.preview&&settings&&!settings.hidden){try{window.HmiKiosk?.endAdminSession();}catch(_){}}this.deviceDetails=null;this.deviceDrafts={};this.detailsEditing=null;this.securityToken=(this.securityToken||0)+1;this.alarmView=null;this.alarmReturn=null;this.alarmMessage='';this.alarmRequest=null;this.securityWidget=null;const security=this.q('[data-security-content]');if(security){security.textContent='';delete security._markup;}this.all('[data-overlay]').forEach(e=>e.hidden=true);this.lastTouch=Date.now();}
     open(name){if(['light','humidifier','modes'].includes(name)){const key=name==='light'?'nightlight':'humidifier';if(this.config[key])return this.widgetDetails({id:key,type:name==='light'?'light':'humidifier',entity:this.config[key],label:''},name==='modes');}this.close();const e=this.q('[data-overlay="'+name+'"]');if(e)e.hidden=false;this.refreshNativeState();}
     refreshNativeState(){
       if(!this.q('[data-child-lock]')||this.preview)return;
@@ -1340,7 +1496,7 @@
     ${DEVICE_DETAILS_CSS}
     ${ALARM_UI_CSS}
   `);
-  Object.assign(HmiRoomPanel.prototype,ALARM_UI);
+  Object.assign(HmiRoomPanel.prototype,ALARM_UI,DEVICE_CHOICE_UI);
     class HmiRoomPanelEditor extends HTMLElement {
     constructor(){super();this.attachShadow({mode:'open'});this._config={};this.history=[];this.future=[];}
     setConfig(c){this._config=clone(c);if(!this.dialog?.open)this.renderHome();}
@@ -1367,6 +1523,7 @@
       const templates=document.createElement('section');templates.className='templates';templates.innerHTML=ownedHtml("<h3>Шаблоны</h3><label class=\"field\">Макет<select data-template><option value=\"climate-comfort\">Климат и комфорт</option><option value=\"blank\">Пустая панель</option></select></label><button data-cmd=\"apply-template\">Применить шаблон</button><p class=\"hint\">Заменит макет и очистит привязки устройств. Можно отменить стрелкой назад.</p>",key=>this.t(key));
       this.dialog.querySelector('.palette h3').before(templates);
       const appearance=document.createElement('section');appearance.className='appearance';appearance.innerHTML=`<h3>${esc(this.t("Оформление"))}</h3><label class="field">${esc(this.t("Стиль"))}<select data-design-choice>${Object.entries(DESIGNS).map(([id,title])=>`<option value="${id}">${esc(this.t(title))}</option>`).join('')}</select></label><label class="field">${esc(this.t("Тема"))}<select data-theme-choice><option value="dark">${esc(this.t("Тёмная"))}</option><option value="light">${esc(this.t("Светлая"))}</option></select></label><button data-cmd="apply-design">${esc(this.t("Применить оформление"))}</button><p class="hint">${esc(this.t("Изменит цвета и скругления всех экранов и меню. Устройства и положение элементов сохранятся."))}</p><button data-cmd="panel-size">${esc(this.t("Размер и ориентация панели"))}</button></section>`;templates.after(appearance);
+      const visualSettings=document.createElement('section');visualSettings.className='visual-settings';appearance.append(visualSettings);
       this.dialog.querySelector('.toolbar [data-cmd="undo"]').remove();this.dialog.querySelector('.toolbar [data-cmd="redo"]').remove();
       const historyBar=document.createElement('div');historyBar.className='history-actions';historyBar.innerHTML=ownedHtml("<div><button data-cmd=\"undo\" aria-label=\"Отменить действие\">← Отменить</button><button data-cmd=\"redo\" aria-label=\"Вернуть отменённое действие\">Вернуть →</button></div><small data-history-info aria-live=\"polite\">Нет изменений</small>",key=>this.t(key));this.dialog.querySelector('.top-actions').before(historyBar);
       const tabs=document.createElement('nav');tabs.className='page-tabs';tabs.setAttribute('aria-label',this.t("Экраны и меню"));this.dialog.querySelector('.topbar').after(tabs);
@@ -1413,7 +1570,7 @@
     mutate(fn,label){this.remember(null,label);fn();this.renderSelection();}
     renderSelection(){if(this.dialog&&this._language!==languageFor(this.draft,this._hass)){this.rebuildEditor();return;}if(this.editPage!=='main'&&!this.currentPage)this.editPage='main';this.dialog.querySelectorAll('[data-snap-option]').forEach(input=>input.checked=!!this[input.dataset.snapOption]);this.renderPages();this.renderPalette();this.dialog.querySelector('[data-design-choice]').value=this.draft.design||'calm';this.dialog.querySelector('[data-theme-choice]').value=this.draft.theme||'dark';this.renderCanvas();this.renderLayers();this.renderInspector();this.renderHistory();}
     renderPages(){this.dialog.querySelector('.page-tabs').innerHTML=`<div class="page-list"><button data-page="main" class="${this.editPage==='main'?'chosen':''}">${esc(this.draft.main_title||this.t("Главный"))}</button>${(this.draft.pages||[]).map(p=>`<button data-page="${esc(p.id)}" class="${this.editPage===p.id?'chosen':''}">${p.kind==='menu'?'☰ ':''}${esc(p.title)}</button>`).join('')}<button data-page="service" class="${this.editPage==='service'?'chosen':''}">⚙ ${esc(this.draft.service_menu.title||this.t("Служебное меню"))}</button></div><div class="page-actions"><button data-cmd="add-page">${esc(this.t("+ Экран"))}</button><button data-cmd="add-menu">${esc(this.t("+ Меню"))}</button></div>`;}
-    renderPalette(){this.dialog.querySelector('.add-grid').innerHTML=Object.entries(TYPES).filter(([type])=>!Object.hasOwn(SERVICE_TYPES,type)||this.editPage==='service').map(([type,name])=>`<button data-add="${type}" ${REQUIRED_SERVICE_TYPES.includes(type)&&this.widgets.some(w=>w.type===type)?'disabled':''}>+ ${esc(this.t(name))}</button>`).join('');}
+    renderPalette(){this.renderVisualSettings();this.dialog.querySelector('.add-grid').innerHTML=Object.entries(TYPES).filter(([type])=>!Object.hasOwn(SERVICE_TYPES,type)||this.editPage==='service').map(([type,name])=>`<button data-add="${type}" ${REQUIRED_SERVICE_TYPES.includes(type)&&this.widgets.some(w=>w.type===type)?'disabled':''}>+ ${esc(this.t(name))}</button>`).join('');}
     renderHistory(){
       if(!this.dialog)return;this.commitHistory();const pending=this.hasPendingInput(),undo=this.dialog.querySelector('[data-cmd="undo"]'),redo=this.dialog.querySelector('[data-cmd="redo"]');
       undo.disabled=!this.history.length&&!pending;redo.disabled=!this.future.length||pending;
@@ -1452,11 +1609,27 @@
       if(w&&ENTITY_WIDGET_TYPES.has(w.type)){const input=this.dialog.querySelector('[data-field="label"]');if(input)input.placeholder=w.entity?entityLabel(w,this._hass,this.draft):this.t("Имя из Home Assistant");this.dialog.querySelectorAll('[data-extra-label]').forEach(input=>{const item=w.details_entities?.[Number(input.dataset.extraLabel)];input.placeholder=item?.entity?entityLabel(item,this._hass,this.draft):this.t("Имя из Home Assistant");});}
     }
     field(key,label,value,type='text',attrs=''){return `<label class="field">${esc(label)}<input data-field="${esc(key)}" type="${type}" value="${esc(value??'')}" ${attrs}></label>`;}
+    renderVisualSettings(){
+      const box=this.dialog.querySelector('.visual-settings');if(!box)return;const p=palette(this.draft);
+      const options=(list,value)=>Object.entries(list).map(([key,title])=>`<option value="${key}" ${value===key?'selected':''}>${esc(this.t(title))}</option>`).join('');
+      box.innerHTML=`<h4>${esc(this.t('Общий стиль элементов'))}</h4><label class="field">${esc(this.t('Выравнивание содержимого'))}<select data-visual-setting="content_align">${options(CONTENT_ALIGNMENTS,this.draft.content_align||'left')}</select></label><label class="field">${esc(this.t('Активная кнопка'))}<select data-visual-setting="active_style">${options(ACTIVE_STYLES,this.draft.active_style||'soft')}</select></label><label class="field">${esc(this.t('Цвет акцента'))}<input type="color" data-visual-setting="accent_color" value="${p.accent}"></label><label class="field">${esc(this.t('Фон мягкой подсветки'))}<input type="color" data-visual-setting="active_background" value="${p.active}"></label><label class="check"><input type="checkbox" data-visual-setting="press_feedback" ${this.draft.press_feedback===false?'':'checked'}> ${esc(this.t('Реакция на нажатие'))}</label><button data-reset-visual>${esc(this.t('Вернуть цвета темы'))}</button><p class="hint">${esc(this.t('Элементы наследуют общий стиль. Свои настройки доступны справа у выбранного элемента.'))}</p>`;
+      box.querySelectorAll('[data-visual-setting]').forEach(input=>input.onchange=()=>{this.remember(null,this.t('Изменить общий стиль элементов'));this.draft[input.dataset.visualSetting]=input.type==='checkbox'?input.checked:input.value;if(input.dataset.visualSetting==='accent_color'&&!this.draft.active_background)box.querySelector('[data-visual-setting=active_background]').value=palette(this.draft).active;this.renderCanvas();this.renderHistory();if(this.widget)this.renderInspector();});
+      box.querySelector('[data-reset-visual]').onclick=()=>this.mutate(()=>{delete this.draft.accent_color;delete this.draft.active_background;},this.t('Вернуть цвета темы'));
+    }
+    renderWidgetVisualSettings(box,w){
+      if(w.type==='shape')return;const section=document.createElement('section');section.className='widget-visual-settings';
+      const options=(list,value)=>`<option value="inherit" ${!value||value==='inherit'?'selected':''}>${esc(this.t('Как у панели'))}</option>`+Object.entries(list).map(([key,title])=>`<option value="${key}" ${value===key?'selected':''}>${esc(this.t(title))}</option>`).join('');
+      const interactive=['light','humidifier','button','alarm','keypad','navigation','settings','service_lock','service_pin','service_clock','service_exit','service_back','service_links'].includes(w.type),p=palette(this.draft);
+      section.innerHTML=`<label class="field">${esc(this.t('Выравнивание содержимого'))}<select data-field="content_align">${options(CONTENT_ALIGNMENTS,w.content_align)}</select></label>${interactive?`<label class="field">${esc(this.t('Активная кнопка'))}<select data-field="active_style">${options(ACTIVE_STYLES,w.active_style)}</select></label><div class="fields-2">${this.field('active_color',this.t('Цвет состояния'),color(w.active_color,p.accent),'color')}${this.field('active_background',this.t('Фон подсветки'),color(w.active_background,w.active_color?mixHex(w.active_color,p.surface):p.active),'color')}</div><button data-reset-widget-visual>${esc(this.t('Наследовать подсветку панели'))}</button>`:''}`;
+      box.querySelector('[data-field="icon_color"]').closest('.fields-2').after(section);
+      section.querySelector('[data-reset-widget-visual]')?.addEventListener('click',()=>this.mutate(()=>{delete w.active_style;delete w.active_color;delete w.active_background;},this.t('Наследовать подсветку панели')));
+    }
     renderInspector(){
       const box=this.dialog.querySelector('.inspector'),w=this.widget;
       if(this.editPage==='service'&&!w){this.renderServiceInspector(box);return;}
       if(!w){this.renderScreen(box);return;}
       box.innerHTML=`<h3>${esc(this.t(TYPES[w.type]))}</h3><div class="widget-actions"><button data-cmd="duplicate" title="${esc(this.t("Копировать элемент"))}">${esc(this.t("Копия"))}</button><button data-cmd="down" title="${esc(this.t("На слой ниже"))}">${esc(this.t("↓ Слой"))}</button><button data-cmd="up" title="${esc(this.t("На слой выше"))}">${esc(this.t("↑ Слой"))}</button><button data-cmd="delete" class="danger">${esc(this.t("Удалить"))}</button></div>${this.field('label',ENTITY_WIDGET_TYPES.has(w.type)?this.t("Своя подпись (необязательно)"):this.t("Название"),w.label,'text',ENTITY_WIDGET_TYPES.has(w.type)?`placeholder="${esc(w.entity?entityLabel(w,this._hass,this.draft):this.t("Имя из Home Assistant"))}"`:'')}${ENTITY_WIDGET_TYPES.has(w.type)?ownedHtml("<button class=\"use-ha-name\" data-auto-label>Использовать имя из HA</button><p class=\"hint\">Пустая подпись — имя из Home Assistant. Переименование в HA автоматически появится на панели.</p>",key=>this.t(key)):''}${w.type==='text'?`<label class="field">${esc(this.t("Текст"))}<textarea data-field="text">${esc(w.text??w.label??'')}</textarea></label>`:''}${w.type==='header'?this.field('subtitle',this.t("Подпись"),w.subtitle??this.t("Климат и комфорт")):''}<div class="ha-selectors"></div><h4>${esc(this.t("Положение и размер, px"))}</h4><div class="fields-2">${['x','y','w','h'].map((k,i)=>this.field(k,[this.t("Отступ слева"),this.t("Отступ сверху"),this.t("Ширина"),this.t("Высота")][i],w[k],'number',`min="${i<2?0:32}" max="${i%2===0?panelSize(this.draft).width:panelSize(this.draft).height}" step="1"`)).join('')}</div><h4>${esc(this.t("Оформление"))}</h4><div class="fields-2">${this.field('font_size',this.t("Размер текста"),w.font_size,'number','min="8" max="512"')}${this.field('label_size',this.t("Размер подписи"),w.label_size,'number','min="8" max="192"')}${this.field('icon_size',this.t("Размер значка"),w.icon_size,'number','min="8" max="384"')}${this.field('radius',this.t("Скругление"),w.radius,'number','min="0" max="320"')}</div><div class="fields-2">${this.field('background',this.t("Фон"),w.background,'color')}${this.field('color',this.t("Цвет текста"),w.color,'color')}${this.field('icon_color',this.t("Цвет значка"),w.icon_color,'color')}</div>${w.type==='sensor'?`<div class="fields-2">${this.field('unit',this.t("Единица"),w.unit??'')}${this.field('decimals',this.t("Знаков после запятой"),w.decimals??0,'number','min="0" max="3"')}</div>`:''}<label class="check"><input type="checkbox" data-field="visible" ${w.visible?'checked':''}> ${esc(this.t("Показывать на панели"))}</label><p class="hint">${esc(this.t("Предпросмотр показывает данные HA. Управление устройствами здесь отключено."))}</p>`;
+      this.renderWidgetVisualSettings(box,w);
       box.querySelectorAll('[data-field]').forEach(input=>input.onchange=()=>{this.remember(null,this.fieldAction(input.dataset.field));const key=input.dataset.field;w[key]=input.type==='checkbox'?input.checked:input.type==='number'?Number(input.value):input.value;if(w.type==='service_title'&&key==='label')this.draft.service_menu.title=w[key];Object.assign(w,normalizeWidget(w,0,this.draft));box.querySelectorAll('input[type="number"][data-field]').forEach(field=>{if(w[field.dataset.field]!=null)field.value=w[field.dataset.field];});this.renderCanvas();this.syncEditorLabels();this.renderHistory();});
       if(REQUIRED_SERVICE_TYPES.includes(w.type)){box.querySelector('[data-cmd="delete"]').disabled=true;box.querySelector('[data-cmd="duplicate"]').disabled=true;box.querySelector('[data-field="visible"]').disabled=true;const hint=document.createElement('p');hint.className='hint';hint.textContent=this.t("Системный элемент киоска: положение, размер и оформление редактируются. Он остаётся доступным в служебном меню.");box.querySelector('.widget-actions').after(hint);}
       this.renderSelectors(box.querySelector('.ha-selectors'),w);
@@ -1469,21 +1642,22 @@
       }
       if(w.type==='settings'){const b=document.createElement('button');b.textContent=this.t("Открыть служебное меню в конструкторе");b.onclick=()=>this.command('service-menu');box.querySelector('.ha-selectors').before(b);}
       if(w.type==='service_pin'){const p=document.createElement('p');p.className='hint';p.textContent=this.t("На устройстве: шестерёнка → «PIN и доступ». Там меняется PIN и выбирается интервал повторного запроса: каждый раз, 30 секунд, 1, 5 или 10 минут. Настройки хранятся отдельно на каждой панели.");box.querySelector('.ha-selectors').after(p);}
+      if(w.type==='sensor'){const p=document.createElement('p');p.className='hint';p.textContent=this.t('Показывает значение или статус любой сущности. Нажатие не выполняет команды.');box.querySelector('.ha-selectors').after(p);}
       if(w.type==='alarm'||w.type==='keypad'){const p=document.createElement('p');p.className='hint';p.textContent=w.type==='alarm'?this.t("Открывает экран управления охраной в стиле панели. Доступные режимы и проверку кода определяет сигнализация HA."):this.t("Выберите сигнализацию или сценарий HA. Для сигнализации код проверяет её интеграция. Сценарий получает поле code и возвращает valid: true / false. Правильный PIN в карточке не хранится.");box.querySelector('.ha-selectors').after(p);}
       if(w.type==='keypad'&&!w.entity?.startsWith('script.')){const action=document.createElement('label');action.className='field';action.innerHTML=`${esc(this.t("Действие сигнализации"))}<select data-alarm-action>${Object.entries(ALARM_ACTIONS).map(([id,a])=>`<option value="${id}" ${(w.alarm_action||'alarm_disarm')===id?'selected':''}>${esc(this.t(a.title))}</option>`).join('')}</select>`;box.querySelector('.ha-selectors').after(action);action.querySelector('select').onchange=e=>{this.remember(null,this.t("Изменить действие сигнализации"));w.alarm_action=e.target.value;this.renderHistory();};}
     }
     renderSelectors(box,w){
       const schema=[],labels={entity:this.t("Устройство / показатель"),temperature_entity:this.t("Датчик температуры"),icon:this.t("Значок")};
-      const domains={thermostat:['climate'],light:['light','switch'],humidifier:['fan','humidifier'],sensor:['sensor','input_number','number'],window:['binary_sensor'],button:['light','fan','humidifier','switch','input_boolean','climate','scene','script','button','input_button'],alarm:['alarm_control_panel'],keypad:['script','alarm_control_panel']};
+      const domains={thermostat:['climate'],light:['light','switch'],humidifier:['fan','humidifier'],sensor:[],window:['binary_sensor'],button:['light','fan','humidifier','switch','input_boolean','climate','scene','script','button','input_button'],alarm:['alarm_control_panel'],keypad:['script','alarm_control_panel']};
       if(w.type==='keypad')labels.entity=this.t("Сигнализация или сценарий");
-      if(domains[w.type])schema.push({name:'entity',selector:{entity:{domain:domains[w.type]}}});
+      if(domains[w.type])schema.push({name:'entity',selector:{entity:domains[w.type].length?{domain:domains[w.type]}:{}}});
       if(w.type==='thermostat')schema.push({name:'temperature_entity',selector:{entity:{domain:['sensor']}}});
       if(!['thermostat','shape','clock'].includes(w.type))schema.push({name:'icon',selector:{icon:{}}});
       if(customElements.get('ha-form')){
         const form=document.createElement('ha-form');form.hass=this._hass;form.data=clone(w);form.schema=schema;form.computeLabel=s=>labels[s.name]||s.name;
         form.addEventListener('value-changed',e=>{e.stopPropagation();const next=e.detail.value;const changed=schema.find(s=>(next[s.name]??'')!==(w[s.name]??''));if(!changed)return;this.remember(null,this.fieldAction(changed.name));schema.forEach(s=>w[s.name]=next[s.name]||'');this.renderCanvas();this.renderLayers();this.syncEditorLabels();this.renderHistory();if(['keypad','light','humidifier'].includes(w.type))this.renderInspector();});box.append(form);
       }else{
-        box.innerHTML=schema.map(s=>s.name==='icon'?this.field('icon',this.t("Значок MDI"),w.icon,'text','placeholder="mdi:lamp-outline"'):`<label class="field">${labels[s.name]}<select data-fallback="${s.name}"><option value="">${esc(this.t("Не выбрано"))}</option>${Object.entries(this._hass?.states||{}).filter(([id])=>(s.selector.entity.domain||[]).includes(id.split('.')[0])).map(([id,state])=>`<option value="${esc(id)}" ${w[s.name]===id?'selected':''}>${esc(state.attributes.friendly_name||id)} · ${esc(id)}</option>`).join('')}</select></label>`).join('');
+        box.innerHTML=schema.map(s=>s.name==='icon'?this.field('icon',this.t("Значок MDI"),w.icon,'text','placeholder="mdi:lamp-outline"'):`<label class="field">${labels[s.name]}<select data-fallback="${s.name}"><option value="">${esc(this.t("Не выбрано"))}</option>${Object.entries(this._hass?.states||{}).filter(([id])=>!s.selector.entity.domain?.length||s.selector.entity.domain.includes(id.split('.')[0])).map(([id,state])=>`<option value="${esc(id)}" ${w[s.name]===id?'selected':''}>${esc(state.attributes.friendly_name||id)} · ${esc(id)}</option>`).join('')}</select></label>`).join('');
         box.querySelectorAll('[data-fallback],[data-field]').forEach(input=>input.onchange=()=>{this.remember(null,this.fieldAction(input.dataset.fallback||input.dataset.field));w[input.dataset.fallback||input.dataset.field]=input.value;this.renderCanvas();this.syncEditorLabels();this.renderHistory();if(['light','humidifier'].includes(w.type))this.renderInspector();});
       }
     }
@@ -1595,7 +1769,7 @@
   const EDITOR_CSS=`
     :host{display:block;font-family:var(--paper-font-body1_-_font-family,system-ui,sans-serif);color:var(--primary-text-color,#e8edf2);font-size:14px}*{box-sizing:border-box}button,input,select,textarea{font:inherit}button{cursor:pointer;border:1px solid #46505c;border-radius:9px;background:#27313c;color:#e8edf2;padding:9px 12px}button:hover{background:#344352}button:disabled{opacity:.35;cursor:default}.primary{background:#f4b679;color:#211b14;border-color:#f4b679;font-weight:600}.primary:hover{background:#ffd1a3}.intro{padding:16px;display:flex;flex-direction:column;gap:12px;border:1px solid var(--divider-color,#647080);border-radius:12px}.intro p{margin:0;line-height:1.6}.intro small{opacity:.7}.intro strong{font-size:18px}.intro button{align-self:flex-start}.builder{color-scheme:dark;background:#151b23;color:#e8edf2;border:1px solid #394351;border-radius:16px;width:min(1440px,calc(100vw - 24px));height:min(940px,calc(100dvh - 24px));max-width:none;max-height:none;padding:0;overflow:hidden;box-shadow:0 24px 100px #0008}.builder::backdrop{background:#060b13bb}.builder-shell{height:100%;display:flex;flex-direction:column}.topbar{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid #313c49;gap:16px;flex-shrink:0}.topbar strong{font-size:20px}.topbar small{display:block;color:#93a4b6;margin-top:6px;font-size:12px}.top-actions{display:flex;gap:8px}.workspace{display:grid;grid-template-columns:220px minmax(280px,1fr) 310px;flex:1;min-height:0}.palette,.inspector{padding:16px;overflow:auto;background:#1b232d}.palette{border-right:1px solid #313c49}.inspector{border-left:1px solid #313c49}h3{font-size:15px;margin:0 0 12px}h4{font-size:13px;margin:20px 0 10px;color:#b6c4d3}.hint{font-size:12px;color:#90a2b4;line-height:1.5}.add-grid{display:grid;gap:5px;margin-bottom:24px}.add-grid button{text-align:left;font-size:12px;padding:7px 9px;background:#222d39;border-color:#354352}.layers{display:grid;gap:6px}.layers button{text-align:left;padding:8px;overflow:hidden;background:#202a35}.layers button span,.layers button small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.layers button small{font-size:10px;color:#92a4b8;margin-top:3px}.layers button.chosen{border-color:#f4b679;background:#3b3026}.screen-settings{width:100%;margin-top:16px}.stage{overflow:auto;display:flex;flex-direction:column;align-items:center;padding:16px;gap:16px;background:radial-gradient(ellipse at 50% 20%,#263546,#141d28)}.toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;width:100%;justify-content:center;font-size:12px}.toolbar button{padding:7px 9px;font-size:12px}.toolbar label{display:flex;align-items:center;gap:6px;color:#a1b3c6}.toolbar select{width:64px;padding:5px;background:#202b38;color:#e8edf2;border:1px solid #46505c;border-radius:6px}.canvas-wrap{width:min(100%,480px);aspect-ratio:1;flex-shrink:0;position:relative;border-radius:18px;box-shadow:0 15px 45px #0007;outline:1px solid #4a5665}.canvas{position:relative!important;width:100%;height:100%;touch-action:none;overflow:visible!important;background-color:var(--bg)!important;border-radius:18px;outline:none}.canvas:after{content:'';position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(#8e9eb00b 1px,transparent 1px),linear-gradient(90deg,#8e9eb00b 1px,transparent 1px);background-size:var(--step) var(--step);z-index:45;border-radius:18px}.canvas .grid-widget{cursor:move;touch-action:none;overflow:visible}.canvas .gw-content{pointer-events:none;overflow:hidden;border-radius:inherit}.canvas .gw-shape{pointer-events:auto}.canvas .selected{outline:2px solid #f4b679;z-index:50}.canvas .gw-hidden{display:block;opacity:.25}.selection-label{position:absolute;bottom:100%;left:0;background:#f4b679;color:#251e17;font:10px system-ui,sans-serif;white-space:nowrap;padding:3px 5px;border-radius:4px 4px 0 0;pointer-events:none;z-index:52}.resize-handle{position:absolute;width:12px;height:12px;background:#f4b679;border:2px solid #152231;border-radius:3px;z-index:53}.resize-handle.nw{left:-6px;top:-6px;cursor:nwse-resize}.resize-handle.ne{right:-6px;top:-6px;cursor:nesw-resize}.resize-handle.sw{left:-6px;bottom:-6px;cursor:nesw-resize}.resize-handle.se{right:-6px;bottom:-6px;cursor:nwse-resize}.stage-hint{font-size:12px;line-height:1.7;color:#a0b2c6;text-align:center}.transfer{display:flex;gap:8px}.transfer button{font-size:12px}.builder-status{color:#f4b679;font-size:12px;line-height:1.5;margin:0;max-width:480px}.widget-actions{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:16px}.widget-actions button{font-size:11px;padding:6px 8px}.danger{color:#ffb7b0}.fields-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.field{display:flex;flex-direction:column;gap:6px;font-size:12px;color:#b7c7d8;margin-bottom:12px;min-width:0}.field input,.field select,.field textarea{width:100%;min-width:0;background:#111923;border:1px solid #465463;border-radius:7px;color:#f1f5f9;padding:9px;outline:none}.field input:focus,.field textarea:focus,.field select:focus{border-color:#f4b679}.field input[type=color]{padding:3px;height:36px}.field textarea{resize:vertical;min-height:80px}.check{display:flex;align-items:center;gap:10px;font-size:12px;margin:16px 0}.check input{accent-color:#f4b679}.ha-selectors,.clock-entity{margin-top:14px;--primary-text-color:#e8edf2;--secondary-text-color:#93a4b6;--card-background-color:#1b232d;--ha-color-form-background:#111923;--ha-color-form-background-disabled:#202b38;--ha-color-border-neutral-loud:#465463;--input-fill-color:#111923;--input-ink-color:#e8edf2;--input-label-ink-color:#a1b3c6}.ha-selectors ha-form{display:block}
     @media(max-width:1100px){.workspace{grid-template-columns:180px minmax(240px,1fr) 260px}.palette,.inspector{padding:12px}.stage{padding:12px}.builder{width:calc(100vw - 12px);height:calc(100dvh - 12px)}}@media(max-width:760px){.builder{border-radius:6px}.workspace{grid-template-columns:1fr;overflow:auto}.stage{order:0;overflow:visible}.inspector{order:1;overflow:visible;border:0}.palette{order:2;overflow:visible;border:0}.add-grid{grid-template-columns:1fr 1fr}.layers{grid-template-columns:1fr 1fr}.topbar{padding:10px}.topbar strong{font-size:15px}.topbar small{font-size:10px}.top-actions button{font-size:11px;padding:8px}.canvas-wrap{max-width:480px}}
-  `+GRID_CSS+`
+  `+GRID_CSS+VISUAL_UI_CSS+`
     .builder{width:calc(100vw - 12px);height:calc(100dvh - 12px);margin:6px;inset:0;font-size:16px;border-radius:12px;--primary-text-color:#eef3f8;--secondary-text-color:#b4c3d3;--disabled-text-color:#8a9bad;--primary-background-color:#151b23;--secondary-background-color:#1b232d;--card-background-color:#1b232d;--ha-card-background:#1b232d;--primary-color:#f4b679;--text-primary-color:#161b22;--mdc-theme-primary:#f4b679;--mdc-theme-on-primary:#161b22;--mdc-theme-surface:#1b232d;--mdc-theme-on-surface:#eef3f8;--ha-color-form-background:#111923;--ha-color-form-background-disabled:#202b38;--ha-color-border-neutral-loud:#64778b;--ha-color-fill-primary-normal-resting:#f4b679;--ha-color-on-primary-normal:#161b22;--ha-color-text-primary:#eef3f8;--ha-color-text-secondary:#b4c3d3;--input-fill-color:#111923;--input-ink-color:#eef3f8;--input-label-ink-color:#b4c3d3;--input-dropdown-icon-color:#c5d0dc;--mdc-text-field-fill-color:#111923;--mdc-text-field-ink-color:#eef3f8;--mdc-text-field-label-ink-color:#b4c3d3;--mdc-select-fill-color:#111923;--mdc-select-ink-color:#eef3f8;--mdc-select-label-ink-color:#b4c3d3;--mdc-select-dropdown-icon-color:#c5d0dc;--wa-color-surface-default:#1b232d;--wa-color-text-normal:#eef3f8;--wa-color-text-quiet:#b4c3d3}
     .workspace{grid-template-columns:260px minmax(280px,1fr) 360px}.topbar{padding:14px 20px}.topbar strong{font-size:22px}.topbar small{font-size:14px;color:#b4c3d3}.palette,.inspector{padding:20px}.builder h3{font-size:18px}.builder h4{font-size:16px}.add-grid button{font-size:15px;padding:10px 12px}.layers button{font-size:15px;padding:10px}.layers button small{font-size:12px;color:#b4c3d3}.builder .hint,.stage-hint{font-size:14px;color:#b4c3d3}.field,.check{font-size:15px;color:#c5d3e1}.field input,.field select,.field textarea{font-size:16px;min-height:42px}.widget-actions button{font-size:14px;padding:8px 10px}.toolbar,.toolbar button,.toolbar select,.transfer button{font-size:14px}.toolbar label{color:#c5d3e1}.canvas-wrap{width:min(100%,720px);margin:4px auto 0}.stage{padding:20px;gap:18px}.page-tabs{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 20px;background:#19232e;border-bottom:1px solid #465463;flex-shrink:0;overflow:auto}.page-list,.page-actions{display:flex;gap:8px;flex-shrink:0}.page-tabs button{font-size:14px;white-space:nowrap;padding:8px 12px}.page-tabs .chosen{background:#3b3026;border-color:#f4b679;color:#ffe0bf}.page-settings{margin-bottom:20px}.page-settings hr{border:0;border-top:1px solid #465463;margin:20px 0}.editor-menu-bar{position:absolute;inset:0 0 auto;padding:2cqi 3.3cqi;height:11cqi;box-sizing:border-box;font-size:4cqi;background:#101418ef;color:#f1f3f5;z-index:40;pointer-events:none}.builder-status{font-size:14px}.selection-label{font-size:12px}.resize-handle{width:14px;height:14px}.ha-selectors,.clock-entity{--secondary-text-color:#b4c3d3;--input-label-ink-color:#b4c3d3}
     .builder{--ha-color-fill-primary-quiet-resting:#3b3026;--ha-color-fill-primary-quiet-hover:#53402d;--ha-color-fill-neutral-quiet-resting:#202b38;--ha-color-fill-neutral-quiet-hover:#344352;--ha-color-fill-neutral-normal-hover:#344352;--ha-color-on-primary-quiet:#ffe0bf;--ha-color-on-neutral-quiet:#eef3f8;--ha-color-form-background-hover:#202b38;--ha-color-border-neutral-quiet:#465463;--ha-color-neutral-60:#b4c3d3;--wa-form-control-value-color:#eef3f8;--wa-form-control-label-color:#c5d3e1;--wa-form-control-placeholder-color:#b4c3d3;--wa-form-control-background-color:#111923;--wa-form-control-border-color:#64778b;--wa-color-neutral-on-quiet:#c5d3e1;--wa-color-surface-raised:#1b232d}

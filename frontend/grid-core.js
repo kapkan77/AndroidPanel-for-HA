@@ -12,7 +12,7 @@
     contrast:{dark:['#000000','#141414','#ffffff','#d2d2d2','#80e7ff','#003f50'],light:['#ffffff','#edf0f3','#101010','#414141','#004e74','#d0ecff']}
   };
   function palette(c={}){
-    const t=(key,values)=>tr(c,null,key,values);const [bg,surface,text,muted,accent,active]=PALETTES[c.design||'calm']?.[c.theme||'dark']||PALETTES.calm.dark;return {bg,surface,text,muted,accent,active};}
+    const t=(key,values)=>tr(c,null,key,values);const [bg,surface,text,muted,accent,active]=PALETTES[c.design||'calm']?.[c.theme||'dark']||PALETTES.calm.dark;const chosen=color(c.accent_color,accent);return {bg,surface,text,muted,accent:chosen,active:color(c.active_background,c.accent_color?mixHex(chosen,surface):active)};}
   const plainWidget = w => ['thermostat','header','text','clock','window','service_title','service_status','service_schedule'].includes(w.type);
   function styleWidget(w,c){
     const t=(key,values)=>tr(c,null,key,values);const p=palette(c);return {...w,background:plainWidget(w)?p.bg:p.surface,color:['service_status','service_schedule'].includes(w.type)?p.muted:p.text,icon_color:p.muted,radius:c.design==='contrast'?4:c.design==='minimal'?8:16};}
@@ -34,7 +34,7 @@
   function fitBaseWidgets(list,c){
     const t=(key,values)=>tr(c,null,key,values);const size=panelSize(c),sx=size.width/480,sy=size.height/480,k=Math.min(sx,sy);return normalizeWidgets(list).map(w=>normalizeWidget({...w,x:Math.round(w.x*sx),y:Math.round(w.y*sy),w:Math.round(w.w*sx),h:Math.round(w.h*sy),font_size:w.font_size*k,label_size:w.label_size*k,icon_size:w.icon_size*k,radius:w.radius*k},0,c));}
   function themeStyle(el,c){
-    const t=(key,values)=>tr(c,null,key,values);const p=palette(c),size=panelSize(c);for(const [name,value] of Object.entries({bg:p.bg,surface:p.surface,text:p.text,muted:p.muted,accent:p.accent,active:p.active,u:480/size.width+'cqi'}))el.style.setProperty('--'+name,value);el.dataset.design=c.design||'calm';el.style.colorScheme=c.theme==='light'?'light':'dark';}
+    const t=(key,values)=>tr(c,null,key,values);const p=palette(c),size=panelSize(c);for(const [name,value] of Object.entries({bg:p.bg,surface:p.surface,text:p.text,muted:p.muted,accent:p.accent,active:p.active,u:480/size.width+'cqi'}))el.style.setProperty('--'+name,value);el.dataset.design=c.design||'calm';el.style.colorScheme=c.theme==='light'?'light':'dark';applyVisualTheme(el,c,p);}
   const responsiveCss = css => css.replace(/(-?(?:\d*\.)?\d+)cqi/g,(_,n)=>`calc(${n} * var(--u,1cqi))`);
   // Keep buttons and focus alive when HA pushes a new state between pointerdown and click.
   function patchMarkup(container,html){
@@ -121,6 +121,23 @@
     return list;
   }
   const ALARM_NAMES={disarmed:'Снята с охраны',armed_home:'Охрана: дома',armed_away:'Охрана: никого нет',armed_night:'Ночная охрана',armed_vacation:'Охрана: отпуск',armed_custom_bypass:'Особая охрана',arming:'Постановка на охрану',pending:'Ожидание',triggered:'Тревога',disarming:'Снятие с охраны'};
+  const INDICATOR_FONT_CACHE=new Map();let indicatorMeasureContext;
+  function indicatorTextSize(w,text){
+    const key=JSON.stringify([text,w.w,w.h,w.font_size,w.label_size,w.icon,w.icon_size]);if(INDICATOR_FONT_CACHE.has(key))return INDICATOR_FONT_CACHE.get(key);
+    // Grid padding and gap in logical pixels, matching the 480-wide reference layout.
+    const padX=1.7*4.8,padY=1.3*4.8,gap=1.2*4.8;
+    const width=Math.max(1,w.w-2*padX),height=Math.max(8,w.h-2*padY-gap-Math.max(w.label_size*1.2,w.icon?w.icon_size:0));
+    try{indicatorMeasureContext=indicatorMeasureContext||document.createElement('canvas').getContext('2d');}catch(_){}
+    let result=8;
+    for(let size=Math.min(w.font_size,height/1.15);size>=8;size-=.5){
+      if(indicatorMeasureContext)indicatorMeasureContext.font=`500 ${size}px system-ui,sans-serif`;
+      const measure=s=>indicatorMeasureContext?indicatorMeasureContext.measureText(s).width:s.length*size*.65;
+      let lines=1,line=0;const space=measure(' ');
+      for(const word of String(text).split(/\s+/)){const length=measure(word);if(length>width){if(line){lines++;line=0;}lines+=Math.ceil(length/width)-1;line=length%width||width;}else if(line&&line+space+length>width){lines++;line=length;}else line+=(line?space:0)+length;}
+      if(lines*size*1.15<=height){result=size;break;}
+    }
+    if(INDICATOR_FONT_CACHE.size>=512)INDICATOR_FONT_CACHE.clear();INDICATOR_FONT_CACHE.set(key,result);return result;
+  }
   const ALARM_ACTIONS={alarm_disarm:{title:'Снять с охраны',state:'disarmed'},alarm_arm_home:{title:'Охрана: дома',state:'armed_home'},alarm_arm_away:{title:'Охрана: никого нет',state:'armed_away'},alarm_arm_night:{title:'Ночная охрана',state:'armed_night'},alarm_arm_vacation:{title:'Охрана: отпуск',state:'armed_vacation'},alarm_arm_custom_bypass:{title:'Особая охрана',state:'armed_custom_bypass'}};
   function initialWidgets(c) {
     const t=(key,values)=>tr(c,null,key,values);
@@ -142,39 +159,42 @@
     const t=(key,values)=>tr(c,hass,key,values);
     const state=hass?.states?.[w.entity], a=state?.attributes||{}, valid=isValid(state), on=valid&&!['off','closed','idle'].includes(state.state);
     const label=widgetLabel(w,hass,c), ico=widgetIcon(w.icon);
+    const leadingIco=ico?`<span class="gw-leading-icon">${ico}</span>`:'';
     const name=`<span class="gw-name">${esc(label)}</span>`, power=`<button data-action="toggle" class="gw-power" aria-label="${esc(label)}${esc(t(": включить / выключить"))}" aria-pressed="${on}" ${valid?'':'disabled'}>${widgetIcon('mdi:power')}</button>`;
     const num=(v,d=0)=>formatNumber(v,d,c,hass);
     let body='';
     if(w.type==='header')body=`${ico}<div class="gw-title"><strong>${esc(label)}</strong><small>${esc(w.subtitle??t("Климат и комфорт"))}</small></div>`;
     else if(w.type==='settings')body=`<button class="gw-fill" data-action="settings" aria-label="${esc(t("Служебное меню"))}">${ico}${w.label?name:''}</button>`;
-    else if(w.type==='service_back'||w.type==='service_clock'||w.type==='service_exit')body=`<button class="gw-fill" data-action="${w.type}" aria-label="${esc(widgetLabel(w,hass,c))}">${ico}${w.type==='service_back'&&!w.label?'':name}</button>`;
+    else if(w.type==='service_back'||w.type==='service_clock'||w.type==='service_exit')body=`<button class="gw-fill" data-action="${w.type}" aria-label="${esc(widgetLabel(w,hass,c))}">${w.type==='service_back'?ico:leadingIco}${w.type==='service_back'&&!w.label?'':name}</button>`;
     else if(w.type==='service_title')body=`${ico}<strong class="gw-text">${esc(w.label||c.service_menu?.title||t("Служебное меню"))}</strong>`;
     else if(w.type==='service_status')body=`${ico}<span class="gw-text">${esc(c._native?.owner?(c._native.locked?t("Выход и настройки защищены PIN"):t("Защита выключена")):t("Защита управляется на самой панели"))}</span>`;
     else if(w.type==='service_schedule')body=`${ico}<span class="gw-text">${esc(t("Ночные часы: {0}–{1}\nПосле {2} с без касаний",{0:c.night_start||'00:00',1:c.night_end||'08:00',2:c.idle_seconds||60}))}</span>`;
-    else if(w.type==='service_lock')body=`<button class="gw-fill gw-lock" data-action="service_lock" role="switch" aria-checked="${!!c._native?.locked}" ${c._native?.owner?'':'disabled'}>${ico}${name}<span class="gw-toggle"></span></button>`;
-    else if(w.type==='service_pin'){const seconds=Number(c._native?.pinGraceSeconds)||0,grace=seconds>0?formatNumber(seconds<60?seconds:seconds/60,0,c,hass)+' '+t(seconds<60?'с':'мин'):t("Запрашивать каждый раз");body=`<button class="gw-fill gw-security" data-action="service_pin" ${c._native?.pinUiVersion>=2?'':'disabled'}>${ico}<span>${name}<small>${esc(c._native?.pinUiVersion>=2?(seconds>0?t("Не запрашивать: "):'')+grace:t("Настраивается на самой панели"))}</small></span></button>`;}
+    else if(w.type==='service_lock')body=`<button class="gw-fill gw-lock" data-action="service_lock" role="switch" aria-checked="${!!c._native?.locked}" ${c._native?.owner?'':'disabled'}>${leadingIco}${name}<span class="gw-toggle"></span></button>`;
+    else if(w.type==='service_pin'){const seconds=Number(c._native?.pinGraceSeconds)||0,grace=seconds>0?formatNumber(seconds<60?seconds:seconds/60,0,c,hass)+' '+t(seconds<60?'с':'мин'):t("Запрашивать каждый раз");body=`<button class="gw-fill gw-security" data-action="service_pin" ${c._native?.pinUiVersion>=2?'':'disabled'}>${leadingIco}<span>${name}<small>${esc(c._native?.pinUiVersion>=2?(seconds>0?t("Не запрашивать: "):'')+grace:t("Настраивается на самой панели"))}</small></span></button>`;}
     else if(w.type==='service_links')body=`<div class="gw-links">${(c.service_menu?.links||[]).map(id=>c.pages?.find(p=>p.id===id)).filter(Boolean).map(p=>`<button data-action="service_link" data-target="${esc(p.id)}">${ico}${esc(p.title)}</button>`).join('')}</div>`;
-    else if(w.type==='navigation')body=`<button class="gw-fill" data-action="navigate">${ico}${name}</button>`;
-    else if(w.type==='alarm'||w.type==='keypad')body=`<button class="gw-fill gw-security" data-action="${w.type}" ${w.type==='alarm'&&!valid?'disabled':''}>${ico}<span>${name}<small>${esc(w.type==='alarm'?(valid?(ALARM_NAMES[state.state]?t(ALARM_NAMES[state.state]):state.state):t("Выберите сигнализацию")):t("Ввести код"))}</small></span></button>`;
+    else if(w.type==='navigation')body=`<button class="gw-fill" data-action="navigate">${leadingIco}${name}</button>`;
+    else if(w.type==='alarm'||w.type==='keypad')body=`<button class="gw-fill gw-security" data-action="${w.type}" ${w.type==='alarm'&&!valid?'disabled':''}>${leadingIco}<span>${name}<small>${esc(w.type==='alarm'?(valid?(ALARM_NAMES[state.state]?t(ALARM_NAMES[state.state]):state.state):t("Выберите сигнализацию")):t("Ввести код"))}</small></span></button>`;
     else if(w.type==='thermostat'){
       const temp=w.temperature_entity?hass?.states?.[w.temperature_entity]:null;
       const current=w.temperature_entity?(isValid(temp)?temp.state:null):a.current_temperature;
       const temperatureUnit=temp?.attributes?.unit_of_measurement||a.unit_of_measurement||hass?.config?.unit_system?.temperature||'°C';
       body=`<small>${esc(label)}</small><strong class="gw-value">${num(current,1)}<sup>${esc(temperatureUnit)}</sup></strong><div class="gw-adjust"><button data-action="step" data-direction="-1" aria-label="${esc(t("Уменьшить температуру"))}" ${valid?'':'disabled'}>${widgetIcon('mdi:minus')}</button><span><small>${esc(t("Желаемая"))}</small><b>${num(a.temperature,1)}°</b></span><button data-action="step" data-direction="1" aria-label="${esc(t("Увеличить температуру"))}" ${valid?'':'disabled'}>${widgetIcon('mdi:plus')}</button></div>`;
     }else if(w.type==='sensor'){
-      const n=Number(state?.state), value=valid?(Number.isFinite(n)?num(n,clamp(finite(w.decimals,0),0,3)):state.state):'—';
-      body=`<small>${ico}${esc(label)}</small><strong class="gw-value">${esc(value)}<em>${esc(w.unit||a.unit_of_measurement||'')}</em></strong>`;
+      const raw=String(state?.state??''),n=Number(raw),numeric=valid&&raw.trim()!==''&&Number.isFinite(n),alarm=w.entity?.startsWith('alarm_control_panel.');
+      const value=valid?(numeric?num(n,clamp(finite(w.decimals,0),0,3)):alarm&&ALARM_NAMES[raw]?t(ALARM_NAMES[raw]):raw||'—'):alarm?t('Недоступно'):'—';
+      const text=!numeric&&value!=='—',textStyle=text?`font-size:${indicatorTextSize(w,value)/(panelSize(c).width/100)}cqi`:'';
+      body=`<small>${ico}${esc(label)}</small><strong class="gw-value${text?' gw-state-value':''}" ${text?`style="${textStyle}" title="${esc(value)}"`:''}>${esc(value)}${numeric?`<em>${esc(w.unit||a.unit_of_measurement||'')}</em>`:''}</strong>`;
     }else if(w.type==='light'||w.type==='humidifier'){
       const tap=(part,content,cls)=>{const action=deviceAction(w,part);return action==='none'?`<span class="${cls} gw-static">${content}</span>`:`<button class="${cls}" data-action="${action}" aria-label="${esc(label+': '+DEVICE_ACTIONS[action])}" ${action==='toggle'&&!valid?'disabled':''}>${content}</button>`;};
       body=(ico?tap('icon',ico,'gw-device-icon'):'')+tap('tap',`<span>${name}<small>${valid?(w.type==='humidifier'?(a.water_level!=null&&Number.isFinite(Number(a.water_level))?t("Вода ")+esc(a.water_level)+'%':on?t("Включён"):t("Выключен")):on?t("Включён"):t("Выключен")):t("Недоступен")}</small></span>`,'gw-device-label');
-      if(w.type==='humidifier'&&w.show_mode!==false&&selectedDeviceControls(w,hass,false,c).some(c=>c.key==='mode'))body+=`<button class="gw-mode" data-action="modes" ${valid?'':'disabled'}>${esc(MODE_NAMES[a.preset_mode||a.mode]?t(MODE_NAMES[a.preset_mode||a.mode]):a.preset_mode||a.mode||t("Режим"))}${widgetIcon('mdi:chevron-down')}</button>`;
+      if(w.type==='humidifier'&&w.show_mode!==false&&selectedDeviceControls(w,hass,false,c).some(c=>c.key==='mode'))body+=`<button class="gw-mode" data-action="modes" ${valid?'':'disabled'}><span class="gw-mode-label">${esc(MODE_NAMES[a.preset_mode||a.mode]?t(MODE_NAMES[a.preset_mode||a.mode]):a.preset_mode||a.mode||t("Режим"))}</span>${widgetIcon('mdi:chevron-down')}</button>`;
       if(w.show_power!==false)body+=power;
-    }else if(w.type==='button')body=`<button class="gw-fill" data-action="toggle" aria-pressed="${on}" ${valid?'':'disabled'}>${ico}${name}</button>`;
+    }else if(w.type==='button')body=`<button class="gw-fill" data-action="toggle" aria-pressed="${on}" ${valid?'':'disabled'}>${leadingIco}${name}</button>`;
     else if(w.type==='window')body=`${ico}<span>${esc(label)}: ${valid?(state.state==='on'?t("открыто"):t("закрыто")):t("нет данных")}</span>`;
     else if(w.type==='clock')body=`<strong class="gw-value">${esc(new Intl.DateTimeFormat(localeFor(c,hass),{timeZone:timezoneFor(c,hass),hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date()))}</strong>${w.show_date===false?'':`<small>${esc(new Intl.DateTimeFormat(localeFor(c,hass),{timeZone:timezoneFor(c,hass),day:'numeric',month:'long'}).format(new Date()))}</small>`}`;
     else if(w.type==='text')body=`${ico}<span class="gw-text">${esc(w.text??w.label??t("Ваш текст"))}</span>`;
     const size=panelSize(c),unit=size.width/100;
-    const style=`left:${100*w.x/size.width}%;top:${100*w.y/size.height}%;width:${100*w.w/size.width}%;height:${100*w.h/size.height}%;--wf:${w.font_size/unit}cqi;--wl:${w.label_size/unit}cqi;--wi:${w.icon_size/unit}cqi;--wr:${w.radius/unit}cqi;--wb:${w.background};--wc:${w.color};--wic:${w.icon_color}`;
+    const style=`left:${100*w.x/size.width}%;top:${100*w.y/size.height}%;width:${100*w.w/size.width}%;height:${100*w.h/size.height}%;--wf:${w.font_size/unit}cqi;--wl:${w.label_size/unit}cqi;--wi:${w.icon_size/unit}cqi;--wr:${w.radius/unit}cqi;--wb:${w.background};--wc:${w.color};--wic:${w.icon_color};${widgetVisualStyle(w,c)}`;
     return `<div class="grid-widget gw-${w.type}${w.visible?'':' gw-hidden'}" style="${style}" data-widget-id="${esc(w.id)}"><div class="gw-content">${body}</div></div>`;
   }
   const GRID_CSS=responsiveCss(`

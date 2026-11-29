@@ -44,7 +44,10 @@
     };
     let body='';
     if(c.kind==='range')body=input(c.key,clamp(finite(value,c.min),c.min,c.max),c.min,c.max,c.step,c.unit,c.key==='color_temp'?'temperature-range':'',c.key==='color_temp'?'linear-gradient(90deg,#eea568,#f6e5c8 50%,#b5d9ff)':'');
-    else if(c.kind==='select')body=`<label class="detail-select"><span>${esc(c.label)}</span><span class="detail-select-field"><select data-device-control="${esc(c.key)}" data-value="${esc(value||'')}" aria-label="${esc(c.label)}" ${disabledAttr}><option value="" disabled ${value?'':'selected'}>${esc(t("Выберите"))}</option>${c.options.map(o=>`<option value="${esc(o)}" ${o===value?'selected':''}>${esc(['mode','direction'].includes(c.key)?modeLabel(o,config,hass):o)}</option>`).join('')}</select>${widgetIcon('mdi:chevron-down')}</span></label>`;
+    else if(c.kind==='select'){
+      const title=o=>['mode','direction'].includes(c.key)?modeLabel(o,config,hass):o;
+      body=`<div class="detail-select"><span>${esc(c.label)}</span>${c.options.length<=4?`<div class="detail-options" data-choice-count="${c.options.length}" role="group" aria-label="${esc(c.label)}">${c.options.map(o=>`<button class="detail-option" data-choice-key="${esc(c.key)}" data-choice-value="${esc(o)}" aria-pressed="${o===value}" ${disabledAttr}><span>${esc(title(o))}</span><span class="choice-check" aria-hidden="true"></span></button>`).join('')}</div>`:`<button class="detail-select-trigger" data-choice-open="${esc(c.key)}" aria-haspopup="dialog" aria-label="${esc(c.label)}" ${disabledAttr}><span>${esc(value?title(value):t('Выберите'))}</span>${widgetIcon('mdi:chevron-down')}</button>`}</div>`;
+    }
     else if(c.kind==='color'){
       const hue=drafts.color_hue?.value??value?.[0]??0,sat=drafts.color_sat?.value??value?.[1]??100;
       const safeHue=clamp(finite(hue,0),0,360),safeSat=clamp(finite(sat,100),0,100);
@@ -62,6 +65,41 @@
     if(['button','input_button'].includes(domain))return {key,label,kind:'button'};
     return {key,label,kind:'read',value:isValid(state)?state.state+(a.unit_of_measurement?' '+a.unit_of_measurement:''):t("Недоступно")};
   }
+  const DEVICE_CHOICE_UI={
+    deviceChoiceControl(key){
+      const info=this.deviceDetails;if(!info)return null;const w=info.widget;
+      const item=detailExtras(w).find(e=>'extra:'+e.entity===key);
+      const control=item?extraControl(w,item,this._hass,this.config):selectedDeviceControls(w,this._hass,info.onlyModes,this.config).find(c=>c.key===key);
+      return control?.kind==='select'?{control,disabled:item?!extraAvailable(item.entity,this._hass):!isValid(this._hass?.states[w.entity])}:null;
+    },
+    chooseDeviceOption(key,value){
+      const found=this.deviceChoiceControl(key);if(!found||found.disabled||!found.control.options.includes(value))return;
+      const quick=this.deviceDetails.onlyModes;this.lastTouch=Date.now();this.applyDeviceControl(key,value);
+      if(quick)this.close();else this.dismissDeviceChoice();
+    },
+    openDeviceChoice(key){
+      const found=this.deviceChoiceControl(key);if(!found||found.disabled)return;
+      this.deviceChoice={key,returnFocus:[...this.all('[data-choice-open]')].find(b=>b.dataset.choiceOpen===key)};this.lastTouch=Date.now();this.refreshDeviceChoice();
+      requestAnimationFrame(()=>{if(this.deviceChoice?.key===key)this.q('[data-choice-picker] [tabindex="0"]')?.focus({preventScroll:true});});
+    },
+    dismissDeviceChoice(restoreFocus=true){
+      const trigger=this.deviceChoice?.returnFocus;this.deviceChoice=null;const picker=this.q('[data-choice-picker]');if(picker)picker.hidden=true;
+      const body=this.q('[data-grid-details]'),header=this.q('[data-overlay="grid-details"]>header');if(body)body.inert=false;if(header)header.inert=false;
+      if(restoreFocus&&trigger?.isConnected&&!trigger.disabled)trigger.focus({preventScroll:true});
+    },
+    refreshDeviceChoice(){
+      if(!this.deviceChoice)return;const found=this.deviceChoiceControl(this.deviceChoice.key);if(!found){this.dismissDeviceChoice();return;}
+      const {control:c,disabled}=found,key=c.key,value=this.deviceDrafts[key]?.value??c.value;
+      let picker=this.q('[data-choice-picker]');
+      if(!picker){picker=document.createElement('section');picker.className='detail-picker';picker.dataset.choicePicker='';picker.setAttribute('role','dialog');picker.setAttribute('aria-modal','true');picker.setAttribute('aria-labelledby','device-choice-title');this.q('[data-overlay="grid-details"]').append(picker);
+        picker.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;if(b.hasAttribute('data-choice-cancel')){if(this.deviceDetails?.onlyModes)this.close();else this.dismissDeviceChoice();}else if(b.dataset.choiceKey)this.chooseDeviceOption(b.dataset.choiceKey,b.dataset.choiceValue);});
+        picker.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();if(this.deviceDetails?.onlyModes)this.close();else this.dismissDeviceChoice();return;}const list=[...picker.querySelectorAll('[role=option]:not(:disabled)')],index=list.indexOf(e.target);if(index<0||!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;e.preventDefault();const next=e.key==='Home'?0:e.key==='End'?list.length-1:(index+(e.key==='ArrowDown'?1:-1)+list.length)%list.length;list.forEach((b,i)=>b.tabIndex=i===next?0:-1);list[next]?.focus();});
+      }
+      const selected=c.options.includes(value)?value:c.options[0];
+      patchMarkup(picker,`<header><button class="icon" data-choice-cancel aria-label="${esc(this.t('Назад'))}">${widgetIcon('mdi:arrow-left')}</button><strong id="device-choice-title">${esc(c.label)}</strong></header><p class="device-summary">${esc(widgetLabel(this.deviceDetails.widget,this._hass,this.config))}</p><div class="detail-picker-list" role="listbox" aria-label="${esc(c.label)}">${c.options.map(o=>`<button role="option" aria-selected="${o===value}" tabindex="${o===selected?0:-1}" data-choice-key="${esc(key)}" data-choice-value="${esc(o)}" ${disabled?'disabled':''}><span>${esc(['mode','direction'].includes(key)?modeLabel(o,this.config,this._hass):o)}</span><span class="choice-check" aria-hidden="true"></span></button>`).join('')}</div>`);
+      picker.hidden=false;this.q('[data-grid-details]').inert=true;this.q('[data-overlay="grid-details"]>header').inert=true;
+    }
+  };
   const DEVICE_DETAILS_CSS=`
     .screen{--detail-radius:3.3cqi;--detail-line:#78859338}
     .screen[data-design=minimal]{--detail-radius:1.7cqi}
@@ -83,10 +121,7 @@
     .detail-range input:disabled{opacity:.45;cursor:default}
     .range-ends{grid-column:1/-1;display:flex;justify-content:space-between;color:var(--muted);font-size:2.5cqi;line-height:1.2;margin-top:-1cqi}
     .detail-select{display:flex;flex-direction:column;gap:2cqi;font-weight:500}
-    .detail-select-field{position:relative;display:flex;align-items:center;min-width:0}
-    .detail-select select{appearance:none;-webkit-appearance:none;font:inherit;font-weight:400;min-height:11.7cqi;width:100%;color:var(--text);background:var(--bg);border:1px solid var(--detail-line);border-radius:2.5cqi;padding:2cqi 10cqi 2cqi 3cqi;text-overflow:ellipsis;cursor:pointer}
-    .detail-select-field>ha-icon{position:absolute;right:3cqi;pointer-events:none;--mdc-icon-size:4.6cqi;color:var(--muted)}
-    .detail-toggle,.detail-command{display:flex;width:100%;justify-content:flex-start;gap:2.5cqi;min-height:10cqi;padding:0;background:transparent;border-radius:2cqi;text-align:left}
+    .detail-toggle,.detail-command{display:flex;width:100%;justify-content:flex-start;gap:2.5cqi;min-height:12.5cqi;padding:1.3cqi var(--control-inset,2cqi);box-sizing:border-box;background:transparent;border-radius:2cqi;text-align:left}
     .detail-action-icon{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:9.2cqi;height:9.2cqi;border-radius:2.5cqi;background:var(--bg);color:var(--muted)}
     .detail-action-icon ha-icon{--mdc-icon-size:5cqi}
     .detail-action-text{display:flex;flex:1;min-width:0;flex-direction:column;gap:.7cqi;font-size:3.3cqi;font-weight:500;line-height:1.3}
@@ -105,5 +140,13 @@
     .color-swatches button{min-height:0;min-width:0;height:auto;aspect-ratio:1;padding:0;border:.6cqi solid var(--surface);border-radius:50%;background:var(--swatch);box-shadow:0 0 0 1px var(--detail-line)}
     .color-swatches button[aria-pressed=true]{outline:2px solid var(--text);outline-offset:1px}
     .detail-control[data-control-id=color] .detail-range+.detail-range{border-top:1px solid var(--detail-line);margin-top:2.5cqi;padding-top:2.5cqi}
+    .detail-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.7cqi}.detail-options[data-choice-count="3"]{grid-template-columns:repeat(3,minmax(0,1fr))}.detail-options[data-choice-count="1"]{grid-template-columns:1fr}.detail-options .detail-option{flex:1 1 calc(50% - 1.7cqi);min-width:0;min-height:11.7cqi;padding:2.3cqi 2.5cqi;background:var(--bg);border-radius:2.4cqi;justify-content:space-between;gap:1.5cqi;font-size:3.2cqi;text-align:left;--button-rest-bg:var(--bg)}
+    .detail-option>span:first-child,.detail-select-trigger>span{min-width:0;overflow-wrap:anywhere;line-height:1.35}
+    .choice-check{flex-shrink:0;width:4.2cqi;height:4.2cqi;border:1px solid var(--muted);border-radius:50%;display:inline-flex;align-items:center;justify-content:center;color:var(--state-accent,var(--accent))}
+    .choice-check:after{content:'';width:2.1cqi;height:2.1cqi;background:currentColor;border-radius:50%;opacity:0}
+    [aria-pressed=true]>.choice-check,[aria-selected=true]>.choice-check{border-color:currentColor;color:var(--selected-icon,var(--accent))}[aria-pressed=true]>.choice-check:after,[aria-selected=true]>.choice-check:after{opacity:1}
+    .detail-select-trigger{display:flex;justify-content:space-between;text-align:left;gap:2cqi;width:100%;min-height:11.7cqi;padding:2.5cqi 3cqi;border-radius:2.4cqi;background:var(--bg);font-size:3.3cqi}.detail-select-trigger ha-icon{--mdc-icon-size:4.6cqi;color:var(--muted)}
+    .detail-picker{position:absolute;inset:0;z-index:9;padding:3.3cqi;background:var(--bg);color:var(--text);display:flex;flex-direction:column;gap:2.5cqi}.detail-picker[hidden]{display:none}.detail-picker header{flex-shrink:0;gap:2.5cqi}.detail-picker>.device-summary{margin:0 0 .5cqi}.detail-picker-list{min-height:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;display:flex;flex-direction:column;gap:2cqi;padding:1px 1px 2cqi;scrollbar-width:thin;scrollbar-color:var(--muted) transparent}
+    .detail-picker-list button{flex-shrink:0;display:flex;justify-content:space-between;gap:3cqi;min-height:12.5cqi;padding:3cqi;border-radius:3cqi;text-align:left;background:var(--surface);font-size:3.5cqi}.detail-picker-list button>span:first-child{min-width:0;overflow-wrap:anywhere;line-height:1.4}
     @media(prefers-reduced-motion:reduce){.detail-switch:after{transition:none}}
   `;
