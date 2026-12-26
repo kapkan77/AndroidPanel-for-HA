@@ -3,6 +3,11 @@
   const EXTRA_DOMAINS=['number','input_number','select','input_select','switch','input_boolean','button','input_button','sensor','binary_sensor'];
   const deviceAction = (w,part) => Object.hasOwn(DEVICE_ACTIONS,w[part+'_action'])?w[part+'_action']:'details';
   const stringList = value => Array.isArray(value)?value.filter(v=>typeof v==='string').slice(0,100):[];
+  // An unrelated numeric mode is not necessarily a preset index.
+  function reportedMode(list,primary,fallback){
+    for(const value of [primary,fallback])if(value!=null&&list.includes(String(value)))return String(value);
+    return '';
+  }
   function deviceCapabilities(w,hass,config={}){
     const t=(key,values)=>tr(config,hass,key,values);
     const s=hass?.states?.[w.entity],a=s?.attributes||{},domain=w.entity?.split('.')[0],out=[];
@@ -19,11 +24,11 @@
     }
     if(domain==='humidifier'){
       const min=finite(a.min_humidity,0),max=finite(a.max_humidity,100);if(min>=0&&max<=100&&max>=min)add('humidity','range',{min,max,step:Math.max(.1,finite(a.target_humidity_step,1)),value:finite(a.humidity??a.target_humidity,min),unit:'%'});
-      const modes=stringList(a.available_modes);if(modes.length)add('mode','select',{options:modes,value:a.mode||''});
+      const modes=stringList(a.available_modes);if(modes.length)add('mode','select',{options:modes,value:reportedMode(modes,a.mode)});
     }
     if(domain==='fan'){
       const features=Number(a.supported_features)||0,has=(flag,attribute)=>(features&flag)!==0||!Object.hasOwn(a,'supported_features')&&Object.hasOwn(a,attribute);
-      const modes=stringList(a.preset_modes);if(modes.length)add('mode','select',{options:modes,value:a.preset_mode||''});
+      const modes=stringList(a.preset_modes);if(modes.length)add('mode','select',{options:modes,value:reportedMode(modes,a.preset_mode,a.mode)});
       if(has(1,'percentage'))add('percentage','range',{min:0,max:100,step:Math.max(.1,finite(a.percentage_step,1)),value:finite(a.percentage,0),unit:'%'});
       if(has(2,'oscillating'))add('oscillating','toggle',{value:!!a.oscillating});
       if(has(4,'direction'))add('direction','select',{options:['forward','reverse'],value:a.direction||'forward'});
@@ -33,7 +38,7 @@
   function selectedDeviceControls(w,hass,onlyModes=false,config={}){
     const t=(key,values)=>tr(config,hass,key,values);return deviceCapabilities(w,hass,config).filter(c=>(!onlyModes||c.key==='mode')&&(!Array.isArray(w.details_controls)||w.details_controls.includes(c.key)));}
   const detailExtras = w => Array.isArray(w.details_entities)?w.details_entities.filter(e=>e&&typeof e.entity==='string'&&/^[a-z_]+\.[a-z0-9_]+$/.test(e.entity)&&EXTRA_DOMAINS.includes(e.entity.split('.')[0])).slice(0,8):[];
-  const extraAvailable = (id,hass) => ['button','input_button'].includes(id?.split('.')[0])?!!hass?.states?.[id]&&hass.states[id].state!=='unavailable':isValid(hass?.states?.[id]);
+  const extraAvailable = (id,hass) => actionable(id,hass?.states?.[id]);
   const modeLabel = (value,c={},hass) => {const key=MODE_NAMES[value]||({forward:'Прямое',reverse:'Обратное'})[value];return key?tr(c,hass,key):value;};
   function detailControlMarkup(c,disabled,drafts={},config={},hass){
     const t=(key,values)=>tr(config,hass,key,values);

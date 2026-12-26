@@ -37,6 +37,8 @@ module.exports=async function(page,url){
   eq(await page.evaluate(()=>testCommands.at(-1)),{domain:'light',action:'turn_on',data:{entity_id:'light.rgb',brightness_pct:42}},'English UI keeps protocol keys and numeric values unchanged');
   await page.locator('#edit').click();eq(await editor.locator('[data-language]').inputValue(),'en','Language persists across reopening the builder');
   await editor.locator('[data-language]').selectOption('ru');await editor.locator('[data-cmd="cancel"]').click();
+  eq(await editor.locator('.exit-confirm h3').textContent(),'Есть несохранённые изменения','Discard prompt uses the draft language');
+  await editor.locator('[data-discard]').click();
   eq(await card.evaluate(c=>c.config.language),'en','Cancel keeps saved language');
   await page.locator('#demo-language').selectOption('auto');
   await page.evaluate(()=>{deviceTest.hass.language='en';deviceTest.hass.locale.language='en';deviceTest.refresh();});

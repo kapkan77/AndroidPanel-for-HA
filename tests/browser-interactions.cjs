@@ -5,6 +5,8 @@ module.exports=async function(page,url){
   await page.goto(url);await page.waitForFunction(()=>window.previewReady);
   await page.evaluate(()=>{
     window.testCalls=[];const c=document.querySelector('hmi-room-panel');c.preview=false;
+    // Leave room for all 30 half-degree increments before reaching the configured maximum.
+    demoHass.states['climate.demo'].attributes.temperature=20;
     c.hass={...demoHass,callService:async(domain,action,data)=>{
       testCalls.push({domain,action,data});const state=demoHass.states[data.entity_id];
       if(action==='set_temperature')demoHass.states[data.entity_id]={...state,attributes:{...state.attributes,temperature:data.temperature}};
@@ -24,6 +26,11 @@ module.exports=async function(page,url){
     eq(await page.evaluate(n=>testCalls.length-n,before),30,id+' '+(direction||action)+': all 30 ordinary mouse clicks survive updates');
     eq(await button.evaluate(b=>b===window.heldButton),true,'Button DOM identity is stable');
     eq(await button.locator('ha-icon').evaluate(i=>i.style.display==='inline-flex'),true,'Renderer preserves attributes owned by the HA custom element');
+    if(direction==='1'){
+      eq(await page.evaluate(()=>demoHass.states['climate.demo'].attributes.temperature),35,'Thirty steps reach the maximum');
+      await button.click();await card.evaluate(c=>c.serviceQueue);
+      eq(await page.evaluate(n=>testCalls.length-n,before),30,'The upper limit does not send duplicate commands');
+    }
   }
   await card.locator('[data-widget-id="nightlight"] [data-action="toggle"]').focus();
   await page.waitForTimeout(120);

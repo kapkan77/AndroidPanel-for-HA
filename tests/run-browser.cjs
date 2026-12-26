@@ -19,6 +19,8 @@ const root=path.resolve(__dirname,'..');
     const errors=[];page.on('pageerror',error=>errors.push(error.message));
     const base='http://127.0.0.1:'+server.address().port;
     let count=0;
+    count+=(await require('./browser-thresholds.cjs')(browser)).checks;
+    count+=(await require('./browser-room-regression.cjs')(browser)).checks.length;
     count+=(await require('./browser-portability.cjs')(page,base+'/tests/preview.html')).checks;
     await page.locator('hmi-room-panel-editor').evaluate(e=>e.launch());
     count+=(await require('./browser-history.cjs')(page,'hmi-room-panel-editor')).checks;

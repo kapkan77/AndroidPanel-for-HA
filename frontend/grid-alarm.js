@@ -63,7 +63,7 @@
       box.setAttribute('aria-busy',String(input.disabled));box.querySelectorAll('[data-digit]').forEach(b=>b.disabled=input.disabled);
     },
     async submitPin(w){
-      if(this.preview)return;const box=this.q('[data-security-content]'),input=box.querySelector('input'),status=box.querySelector('[data-pin-status]');if(!input||input.disabled)return;
+      if(!this.online||this.preview)return;const box=this.q('[data-security-content]'),input=box.querySelector('input'),status=box.querySelector('[data-pin-status]');if(!input||input.disabled)return;
       delete status.dataset.valid;
       if(!/^(script|alarm_control_panel)\.[a-z0-9_]+$/.test(w.entity||'')){status.textContent=this.t('Выберите сигнализацию или сценарий в конструкторе');return;}
       const textCode=this._hass?.states[w.entity]?.attributes?.code_format==='text';
@@ -76,7 +76,7 @@
       finally{if(token===this.securityToken){input.disabled=false;this.refreshKeypadControls();}}
     },
     async sendAlarmAction(w,action,code){
-      if(this.preview||this.alarmRequest||!Object.hasOwn(ALARM_ACTIONS,action))return;
+      if(!this.online||this.preview||this.alarmRequest||!Object.hasOwn(ALARM_ACTIONS,action))return;
       const state=this._hass?.states[w.entity],status=this.q('[data-pin-status]'),input=this.q('.pin-entry input');
       const message=text=>{this.alarmMessage=text;if(status)status.textContent=text;this.refreshAlarmView();};
       if(!isValid(state)){message(this.t('Сигнализация недоступна'));if(input)input.disabled=false;this.refreshKeypadControls();return;}
