@@ -1,4 +1,4 @@
-"""Check our command using HA 2026.11.2's actual decorator and probatio.
+"""Check our commands using HA 2026.11.2's actual decorator and probatio.
 
 Downloads one pinned, hash-verified upstream source file; never contacts a house.
 Only the websocket_command definition is evaluated, with a minimal HA namespace.
@@ -25,11 +25,19 @@ def check():
                  "messages": types.SimpleNamespace(BASE_COMMAND_MESSAGE_SCHEMA=probatio.Schema({probatio.Required("id"): int}))}
     exec(compile(ast.fix_missing_locations(module), SOURCE, "exec"), namespace)
     source = Path(__file__).resolve().parents[1] / "custom_components/hmi_panel/websocket.py"
-    handler = next(n for n in ast.parse(source.read_text(encoding="utf-8")).body if isinstance(n, ast.AsyncFunctionDef))
-    decorator = ast.Expression(handler.decorator_list[0])
-    decorate = eval(compile(ast.fix_missing_locations(decorator), str(source), "eval"),
-                    {"probatio": probatio, "websocket_api": types.SimpleNamespace(websocket_command=namespace["websocket_command"])})
-    schema = decorate(lambda: None)._ws_schema
+    handlers = {n.name: n for n in ast.parse(source.read_text(encoding="utf-8")).body
+                if isinstance(n, ast.AsyncFunctionDef)}
+
+    def command(name):
+        decorator = ast.Expression(handlers[name].decorator_list[0])
+        decorate = eval(compile(ast.fix_missing_locations(decorator), str(source), "eval"),
+                        {"probatio": probatio, "websocket_api": types.SimpleNamespace(websocket_command=namespace["websocket_command"])})
+        return decorate(lambda: None)
+
+    version = command("async_panel_version")
+    assert version._ws_command == "hmi_panel/version"
+    assert version._ws_schema is False, "The version command should not accept any parameters"
+    schema = command("async_manage_panel")._ws_schema
     if schema is False:
         raise AssertionError("HA selected its empty-command fast path: payloads would be rejected")
     base = {"id": 67, "type": "hmi_panel/manage_panel"}
@@ -52,7 +60,7 @@ def check():
         except probatio.Invalid:
             continue
         raise AssertionError("Invalid command accepted: " + repr(payload))
-    print(f"{len(good)+len(bad)+1} HA framework schema checks passed (pinned upstream decorator).")
+    print(f"{len(good)+len(bad)+3} HA framework schema checks passed (pinned upstream decorator).")
 
 
 if __name__ == "__main__":

@@ -240,6 +240,8 @@
   "Конец ночи": "Night ends",
   "Конструктор настенной панели": "Wall panel builder",
   "Конструктор панели": "Panel builder",
+  "Версия загруженного конструктора": "Loaded builder version",
+  "Новая версия загрузится после закрытия редактора. Сохраните изменения.": "The new version will load after you close the editor. Save your changes.",
   "Контрастный": "High contrast",
   "Копировать элемент": "Duplicate element",
   "Копия": "Duplicate",

@@ -2,11 +2,12 @@
 <style>
 :root{color-scheme:light}*{box-sizing:border-box}body{margin:0;background:#f4f6f8;color:#202a35;font:17px/1.7 system-ui,-apple-system,sans-serif}a{color:#176294;text-underline-offset:3px}aside{position:fixed;width:280px;height:100vh;overflow:auto;padding:28px 22px;background:#17212c;color:#ecf1f6}aside b{font-size:21px}aside a{display:block;font-size:14px;line-height:1.5;color:#c7d6e5;text-decoration:none;padding:7px 0}main{margin-left:280px;max-width:1160px;padding:44px 56px 100px}h1{font-size:38px;line-height:1.2;margin:0 0 28px}h2{font-size:25px;line-height:1.35;margin:48px 0 16px;scroll-margin-top:24px}p{margin:14px 0}img{display:block;max-width:100%;height:auto;border-radius:12px;border:1px solid #d0d8e2;margin:22px 0}img[src$="main.png"]{max-width:min(480px,100%)}table{border-collapse:collapse;width:100%;margin:24px 0;font-size:15px;background:white}th,td{border:1px solid #d3dce5;padding:12px 14px;text-align:left;vertical-align:top}th{background:#e6edf3}code{font-size:.9em;background:#e2e9ef;padding:2px 5px;border-radius:4px}pre{padding:16px;background:#e2e9ef;overflow:auto}li{margin:8px 0}.tag{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:#6c8399}
 @media(max-width:1000px){aside{position:relative;width:auto;height:auto}aside nav{columns:2}main{margin:0;padding:28px 24px 70px}h1{font-size:30px}}@media(max-width:620px){body{font-size:16px}aside nav{columns:1}main{padding:24px 18px}table{display:block;overflow:auto}h2{font-size:23px}}@media print{aside{display:none}main{margin:0;padding:0;max-width:none}h2{break-after:avoid}img,table{break-inside:avoid}body{background:white;font-size:11pt}}
-</style><aside><b>Home Panel</b><p class="tag">Инструкция · версия 0.7.0</p><nav></nav></aside><main><h1>Как пользоваться Home Panel</h1>
+</style><aside><b>Home Panel</b><p class="tag">Инструкция · версия 0.7.1</p><nav></nav></aside><main><h1>Как пользоваться Home Panel</h1>
 <p>Эта инструкция описывает конструктор карточки и приложение киоска Android.
 Если панель уже работает, начинать нужно с раздела 2: переустанавливать её не требуется.
-Обновите Home Panel до версии 0.7.0 через Маркетплейс. Существующие карточки сохранятся.
-После обновления перезапустите HA и перезагрузите страницы браузера и киоска.
+Обновите Home Panel через Маркетплейс и перезапустите HA. Существующие карточки сохранятся.
+При переходе с 0.7.0 и более ранних версий один раз перезагрузите уже открытые
+страницы в браузере и киоске. При следующих обновлениях это произойдёт автоматически.
 Приложение Android остаётся версии 1.3.0 — переустановка для этого обновления не нужна.</p>
 <h2>1. Из чего состоит система</h2>
 <table>
@@ -92,6 +93,19 @@
 <strong>Готово</strong>. Для проверки настенной панели обновите её интерфейс.</p>
 <p>«Отмена» в конструкторе закрывает текущую сессию без применения её изменений.
 История действий хранится только пока открыта эта сессия конструктора.</p>
+<h3>Как проверить версию конструктора</h3>
+<p>С версии 0.7.1 рядом с заголовком и кнопкой открытия конструктора виден номер
+сборки, которая сейчас работает в этом окне. После перезапуска Home Assistant
+карточка сверяет версию при восстановлении связи. Дополнительно она делает
+это раз в пять минут и при возвращении на вкладку.</p>
+<p>Если рядом с номером появилась стрелка, слева указана текущая версия, справа —
+новая. Завершите редактирование, нажмите <strong>Применить макет</strong> и <strong>Сохранить</strong>
+в Home Assistant. Для черновика сначала выберите <strong>Восстановить черновик</strong>.
+Пока открыт конструктор или хранится черновик, его содержимое не заменяется.
+На панели закройте открытое меню и подождите несколько секунд.</p>
+<p>Проверка касается интерфейса уже установленной интеграции. Обновления самой
+интеграции устанавливаются через Маркетплейс. Для автономной карточки без
+интеграции доступен только показ версии.</p>
 <h2>3.1. Готовый стиль, светлая и тёмная темы</h2>
 <p>В левой колонке конструктора находится раздел <strong>Оформление</strong>:</p>
 <ol>
@@ -592,7 +606,7 @@ PIN Android и пароль HA в него не входят.
 </tr>
 <tr>
 <td>После обновления старая версия интерфейса</td>
-<td>Полностью обновите страницу; проверьте, нет ли старой копии ресурса карточки</td>
+<td>Проверьте, что HA перезапущен и доступен. Если видна стрелка возле номера, закончите редактирование. Если номера нет, перезагрузите страницу и проверьте, нет ли старой копии ресурса карточки.</td>
 </tr>
 </tbody></table>
 <h2>16. Перенести конструктор на другой умный дом</h2>

@@ -23,7 +23,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         state["websocket_registered"] = True
     if not state.get("static_registered"):
         await hass.http.async_register_static_paths(
-            [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "www"), True)]
+            [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "www"), False)]
         )
         state["static_registered"] = True
     return True

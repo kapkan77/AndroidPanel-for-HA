@@ -1,4 +1,4 @@
-"""Administrator-only provisioning API; no arbitrary commands are exposed."""
+"""Report the running integration version and restrict provisioning to admins."""
 from pathlib import Path
 import logging
 
@@ -7,7 +7,7 @@ import probatio
 from homeassistant.components import websocket_api
 from homeassistant.helpers.storage import Store
 
-from .const import DOMAIN
+from .const import DOMAIN, VERSION
 from .provision import PanelManager, ProvisionError
 
 _LOGGER = logging.getLogger(__name__)
@@ -64,6 +64,17 @@ async def async_manage_panel(hass, connection, msg):
     connection.send_result(msg["id"], result)
 
 
+@websocket_api.websocket_command({probatio.Required("type"): "hmi_panel/version"})
+@websocket_api.async_response
+async def async_panel_version(hass, connection, msg):
+    """Only the running version, including for non-admin kiosk sessions."""
+    if not hass.data.get(DOMAIN, {}).get("enabled"):
+        connection.send_error(msg["id"], "not_loaded", "Home Panel is not loaded")
+        return
+    connection.send_result(msg["id"], {"version": VERSION})
+
+
 def async_register(hass):
     """Register once; the handler also checks that the integration is enabled."""
     websocket_api.async_register_command(hass, async_manage_panel)
+    websocket_api.async_register_command(hass, async_panel_version)

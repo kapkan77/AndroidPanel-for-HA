@@ -96,6 +96,36 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         route = self.hass.http.async_register_static_paths.call_args.args[0][0]
         self.assertEqual(route.url_path, const.STATIC_URL)
         self.assertTrue((Path(route.path) / "hmi-room-card.js").is_file())
+        self.assertFalse(route.cache_headers)
+        self.assertTrue((Path(route.path) / "hmi-panel-loader.js").is_file())
+        self.assertEqual(const.MODULE_URL, f"{route.url_path}/hmi-panel-loader.js?v={const.VERSION}")
+
+    async def test_version_read_for_kiosk_never_creates_provisioning_manager(self):
+        await integration.async_setup(self.hass, {})
+        await integration.async_setup_entry(self.hass, object())
+        connection = Mock(user=types.SimpleNamespace(is_admin=False))
+        await integration.websocket.async_panel_version(
+            self.hass, connection, {"type": "hmi_panel/version", "id": 8})
+        connection.send_result.assert_called_once_with(8, {"version": const.VERSION})
+        self.assertNotIn("manager", self.hass.data[const.DOMAIN])
+
+    async def test_version_read_disabled_after_unload(self):
+        await integration.async_setup(self.hass, {})
+        await integration.async_setup_entry(self.hass, object())
+        await integration.async_unload_entry(self.hass, object())
+        connection = Mock()
+        await integration.websocket.async_panel_version(
+            self.hass, connection, {"type": "hmi_panel/version", "id": 9})
+        connection.send_result.assert_not_called()
+        self.assertEqual(connection.send_error.call_args.args[:2], (9, "not_loaded"))
+
+    async def test_version_and_provisioning_commands_registered_once(self):
+        websocket_api.async_register_command.reset_mock()
+        await integration.async_setup(self.hass, {})
+        await integration.async_setup(self.hass, {})
+        registered = [args.args[1] for args in websocket_api.async_register_command.call_args_list]
+        self.assertCountEqual(registered, [integration.websocket.async_manage_panel,
+                                           integration.websocket.async_panel_version])
 
     async def test_failed_static_registration_can_retry(self):
         self.hass.http.async_register_static_paths.side_effect = [RuntimeError("failed"), None]
@@ -134,6 +164,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
     def test_version_and_translation_consistency(self):
         manifest = json.loads((ROOT / "custom_components/hmi_panel/manifest.json").read_text())
         self.assertEqual(manifest["version"], const.VERSION)
+        self.assertEqual(json.loads((ROOT / "package.json").read_text())["version"], const.VERSION)
         self.assertEqual(manifest["domain"], const.DOMAIN)
         for lang in ("en", "ru"):
             translation = json.loads((ROOT / f"custom_components/hmi_panel/translations/{lang}.json").read_text(encoding="utf-8"))

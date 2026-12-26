@@ -23,7 +23,12 @@
   /* @grid-alarm */
   /* @grid-provisioner */
   class HmiRoomPanel extends HTMLElement {
-    static get version(){return '0.7.0';}
+    static get version(){return '0.7.1';}
+    get updateBlocked(){
+      return !!(this.busy||this.targets.size||this.gesture||this.alarmRequest||this.clockPreview||
+        this.q('[data-overlay]:not([hidden])')||this.currentPage?.kind==='menu'||
+        (!this.preview&&Date.now()-this.lastTouch<2000));
+    }
     constructor() {
       super(); this.attachShadow({mode:'open'}); this.lastTouch=Date.now(); this.clockPreview=false; this.clockShown=false; this.busy=false;
       this.targets=new Map();this.completed=new Map();this.epoch=0;
@@ -389,6 +394,12 @@
   `);
   Object.assign(HmiRoomPanel.prototype,ALARM_UI,DEVICE_CHOICE_UI);
   /* @grid-editor */
-  if(!customElements.get(TAG))customElements.define(TAG,HmiRoomPanel);
+  const register=window[Symbol.for('hmi_panel.register.v1')];
+  if(register)register(HmiRoomPanel,HmiRoomPanelEditor);
+  else {
+    // The standalone preview and manually loaded card do not use HA's loader.
+    if(!customElements.get(TAG+'-editor'))customElements.define(TAG+'-editor',HmiRoomPanelEditor);
+    if(!customElements.get(TAG))customElements.define(TAG,HmiRoomPanel);
+  }
   window.customCards=window.customCards||[];if(!window.customCards.some(card=>card.type===TAG))window.customCards.push({type:TAG,name:'Панель комнаты',description:'Панель любого размера с визуальным конструктором',preview:true});
 })();
