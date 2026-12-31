@@ -211,6 +211,16 @@
     ],c);
   }
   const MODE_NAMES={Auto:'Авто',Low:'Тихо',Mid:'Средний',High:'Макс.'};
+  function nightSwitchMarkup(c,t,icon){
+    const state=c._native||{},enabled=state.nightScreenSupported===true;
+    const help=enabled?t("{0}–{1} · Через {2} с без касаний",{0:c.night_start||'00:00',1:c.night_end||'08:00',2:c.idle_seconds||60})
+      :!window.HmiKiosk?t("Включается на самой панели")
+      :state.nightScreenSupported===false?t("Отключение недоступно на этой панели"):t("Обновите киоск до 1.4.0");
+    const name=t("Гасить экран вместо часов");
+    return `<button class="gw-fill gw-lock gw-night" data-action="service_night" role="switch" aria-label="${esc(name)}" aria-checked="${enabled&&state.nightScreenOff===true}" ${enabled?'':'disabled'}>
+      <span class="gw-leading-icon">${icon||widgetIcon('mdi:weather-night')}</span>
+      <span class="gw-name">${esc(name)}<small>${esc(help)}</small></span><span class="gw-toggle"></span></button>`;
+  }
   function widgetMarkup(w,hass,c) {
     const t=(key,values)=>tr(c,hass,key,values);
     const state=hass?.states?.[w.entity], a=state?.attributes||{}, valid=isValid(state), on=oneShot(w.entity)?!!c._completed?.has(w.entity):valid&&!['off','closed','idle'].includes(state.state);
@@ -225,6 +235,7 @@
     else if(w.type==='service_back'||w.type==='service_clock'||w.type==='service_exit')body=`<button class="gw-fill" data-action="${w.type}" aria-label="${esc(widgetLabel(w,hass,c))}">${w.type==='service_back'?ico:leadingIco}${w.type==='service_back'&&!w.label?'':name}</button>`;
     else if(w.type==='service_title')body=`${ico}<strong class="gw-text">${esc(w.label||c.service_menu?.title||t("Служебное меню"))}</strong>`;
     else if(w.type==='service_status')body=`${ico}<span class="gw-text">${esc(c._native?.owner?(c._native.locked?t("Выход и настройки защищены PIN"):t("Защита выключена")):t("Защита управляется на самой панели"))}</span>`;
+    else if(w.type==='service_schedule'&&w.visible&&c.allow_night_screen_off===true&&c._serviceMenu)body=nightSwitchMarkup(c,t,ico);
     else if(w.type==='service_schedule')body=`${ico}<span class="gw-text">${esc(t("Ночные часы: {0}–{1}\nПосле {2} с без касаний",{0:c.night_start||'00:00',1:c.night_end||'08:00',2:c.idle_seconds||60}))}</span>`;
     else if(w.type==='service_lock')body=`<button class="gw-fill gw-lock" data-action="service_lock" role="switch" aria-checked="${!!c._native?.locked}" ${c._native?.owner?'':'disabled'}>${leadingIco}${name}<span class="gw-toggle"></span></button>`;
     else if(w.type==='service_pin'){const seconds=Number(c._native?.pinGraceSeconds)||0,grace=seconds>0?formatNumber(seconds<60?seconds:seconds/60,0,c,hass)+' '+t(seconds<60?'с':'мин'):t("Запрашивать каждый раз");body=`<button class="gw-fill gw-security" data-action="service_pin" ${c._native?.pinUiVersion>=2?'':'disabled'}>${leadingIco}<span>${name}<small>${esc(c._native?.pinUiVersion>=2?(seconds>0?t("Не запрашивать: "):'')+grace:t("Настраивается на самой панели"))}</small></span></button>`;}
@@ -267,6 +278,12 @@
     .free-grid{color:var(--text,#f1f3f5)}.grid-widget button{background:var(--bg,#101418)}.grid-widget .gw-fill,.grid-widget .gw-device-label{background:none}.grid-widget .gw-adjust button{background:var(--surface,#1c2228)}.grid-widget small,.grid-widget em{color:var(--muted,#a2adb6)}.grid-widget button[aria-pressed=true]{background:var(--active,#3d2b1d);color:var(--accent,#f4b679)}.grid-widget .gw-toggle{background:var(--muted)}.grid-widget .gw-toggle:after{background:var(--text)}.grid-widget .gw-lock[aria-checked=true] .gw-toggle{background:var(--accent)}.grid-widget .gw-lock[aria-checked=true] .gw-toggle:after{background:var(--bg)}
     .gw-adjust b[aria-busy=true]{color:var(--accent)}
     .gw-service_links .gw-content{padding:0}
+    .gw-service_schedule:has(.gw-night){background:var(--surface)}
+    .gw-service_schedule .gw-content:has(.gw-night){padding:.55cqi 1.7cqi}
+    .grid-widget .gw-night{background:var(--surface);color:var(--text);padding:0;font-weight:500;line-height:1.14}
+    .grid-widget .gw-night .gw-name{min-width:0}
+    .grid-widget .gw-night small{display:block;font-weight:400;font-size:min(var(--wl),2.65cqi);text-align:var(--content-align);margin-top:.45cqi;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .grid-widget .gw-night:disabled{opacity:.78}
     .gw-service_links .gw-links button{min-height:min(100%,8.5cqi)!important;flex:1 0 auto;overflow:hidden;background:var(--wb);justify-content:var(--content-justify);padding:0 3cqi}
     .gw-service_links .gw-links button+button{border-top:1px solid var(--muted)}
     .gw-service_links .gw-links{gap:0;overscroll-behavior:contain}

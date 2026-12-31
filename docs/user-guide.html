@@ -2,13 +2,14 @@
 <style>
 :root{color-scheme:light}*{box-sizing:border-box}body{margin:0;background:#f4f6f8;color:#202a35;font:17px/1.7 system-ui,-apple-system,sans-serif}a{color:#176294;text-underline-offset:3px}aside{position:fixed;width:280px;height:100vh;overflow:auto;padding:28px 22px;background:#17212c;color:#ecf1f6}aside b{font-size:21px}aside a{display:block;font-size:14px;line-height:1.5;color:#c7d6e5;text-decoration:none;padding:7px 0}main{margin-left:280px;max-width:1160px;padding:44px 56px 100px}h1{font-size:38px;line-height:1.2;margin:0 0 28px}h2{font-size:25px;line-height:1.35;margin:48px 0 16px;scroll-margin-top:24px}p{margin:14px 0}img{display:block;max-width:100%;height:auto;border-radius:12px;border:1px solid #d0d8e2;margin:22px 0}img[src$="main.png"]{max-width:min(480px,100%)}table{border-collapse:collapse;width:100%;margin:24px 0;font-size:15px;background:white}th,td{border:1px solid #d3dce5;padding:12px 14px;text-align:left;vertical-align:top}th{background:#e6edf3}code{font-size:.9em;background:#e2e9ef;padding:2px 5px;border-radius:4px}pre{padding:16px;background:#e2e9ef;overflow:auto}li{margin:8px 0}.tag{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:#6c8399}
 @media(max-width:1000px){aside{position:relative;width:auto;height:auto}aside nav{columns:2}main{margin:0;padding:28px 24px 70px}h1{font-size:30px}}@media(max-width:620px){body{font-size:16px}aside nav{columns:1}main{padding:24px 18px}table{display:block;overflow:auto}h2{font-size:23px}}@media print{aside{display:none}main{margin:0;padding:0;max-width:none}h2{break-after:avoid}img,table{break-inside:avoid}body{background:white;font-size:11pt}}
-</style><aside><b>Home Panel</b><p class="tag">Инструкция · версия 0.7.1</p><nav></nav></aside><main><h1>Как пользоваться Home Panel</h1>
+</style><aside><b>Home Panel</b><p class="tag">Инструкция · версия 0.8.0</p><nav></nav></aside><main><h1>Как пользоваться Home Panel</h1>
 <p>Эта инструкция описывает конструктор карточки и приложение киоска Android.
-Если панель уже работает, начинать нужно с раздела 2: переустанавливать её не требуется.
+Если панель уже работает, начните с раздела 2.
 Обновите Home Panel через Маркетплейс и перезапустите HA. Существующие карточки сохранятся.
 При переходе с 0.7.0 и более ранних версий один раз перезагрузите уже открытые
 страницы в браузере и киоске. При следующих обновлениях это произойдёт автоматически.
-Приложение Android остаётся версии 1.3.0 — переустановка для этого обновления не нужна.</p>
+Для полного выключения дисплея ночью нужен киоск Android 1.4.0.
+Если используете часы, прежнее приложение продолжит работать.</p>
 <h2>1. Из чего состоит система</h2>
 <table>
 <thead>
@@ -490,12 +491,44 @@ PIN киоска защищает вход через служебную шес�
 <li>В разделе <strong>Яркость панели, %</strong> задайте основной экран и ночные часы.</li>
 <li>Примените и сохраните карточку.</li>
 </ol>
-<p>В ночном интервале часы появятся после указанного простоя; днём останется
-основной интерфейс. В служебном меню кнопка <strong>Показать часы</strong> позволяет проверить
+<p>По умолчанию в ночном интервале часы появятся после указанного простоя. Днём останется
+основной интерфейс. В служебном меню кнопка <strong>Показать ночные часы</strong> позволяет проверить
 заставку вручную. Для возврата достаточно касания.</p>
 <p>Киоск поддерживает яркость от 3,5 до 90 %. Дневная яркость применяется при
 загрузке карточки и после выхода из заставки. При открытии часов действует
 ночная яркость. Регулировка по встроенному датчику пока недоступна.</p>
+<h3>11.1. Как полностью гасить экран на ночь</h3>
+<p>Настройте доступ один раз в конструкторе. Дальше можно выбирать между часами
+и полностью выключенным дисплеем в каждой комнате прямо у панели.</p>
+<ol>
+<li>Проверьте, что заголовок конструктора показывает <strong>v0.8.0</strong> или новее.
+На самой панели нужен <a href="android-setup.md">киоск 1.4.0</a>. Установка обновления
+интеграции через Маркетплейс сама по себе не обновляет приложение Android.</li>
+<li>Откройте <strong>Настройки экрана</strong>. Под полями яркости поставьте галочку
+<strong>Показать в служебном меню «Гасить экран вместо часов»</strong>.</li>
+<li>Нажмите <strong>Применить макет</strong>, затем <strong>Сохранить</strong> в Home Assistant.</li>
+<li>На нужной панели нажмите шестерёнку, при запросе введите PIN и включите
+<strong>Гасить экран вместо часов</strong>. Вернитесь на главный экран.</li>
+</ol>
+<p><img src="screenshots/night-settings.png" alt="Настройки экрана в конструкторе">
+<img src="screenshots/night-menu.png" alt="Служебное меню на панели"></p>
+<p>При расписании <strong>00:00–08:00</strong> и задержке <strong>60 секунд</strong> экран погаснет ночью после
+минуты без касаний. Если к полуночи минута уже прошла, он погаснет в полночь.
+Первое касание будит панель. Для управления устройством нажмите ещё раз.
+После нового периода бездействия дисплей снова погаснет. В конце ночного
+интервала киоск сам включит экран. Расписание использует часовой пояс карточки.</p>
+<p>Чтобы вернуть часы, выключите тот же переключатель в служебном меню.
+Киоск помнит выбор на этом устройстве после перезапуска и на следующие ночи.
+Другие панели сохраняют свои настройки даже при общем аккаунте HA.
+Кнопка <strong>Показать ночные часы</strong> по-прежнему открывает предпросмотр.
+Если снять галочку в конструкторе, карточка скроет переключатель и будет показывать
+часы. При повторном разрешении используется последний выбор на устройстве.</p>
+<p>Переключатель занимает строку <strong>Ночное расписание</strong>. Если вы удалили или скрыли её,
+панель покажет его внизу меню. На компьютере кнопка неактивна.
+Физическое отключение проверено на Portworld YC-SM41P с прошивкой P6601,
+Android 11 и моделью rk3566_r, без системного пароля блокировки Android.
+PIN киоска можно оставить включённым. На неподдерживаемой прошивке
+или со старым APK останется заставка с часами.</p>
 <h2>12. История изменений</h2>
 <ul>
 <li><strong>← Отменить</strong> возвращает состояние до последнего действия.</li>

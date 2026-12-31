@@ -13,6 +13,17 @@
     const a=minutes(start), b=minutes(end);
     return a===b || (a<b ? n>=a && n<b : n>=a || n<b);
   }
+  // Compute an absolute deadline using HA's time zone, even when Android is
+  // set to another zone. Recheck the offset across a daylight-saving change.
+  function morningDeadline(now,end,timezone){
+    const fmt=new Intl.DateTimeFormat('en-GB',{timeZone:timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+    const minutes=s=>Number(s.slice(0,2))*60+Number(s.slice(3,5));
+    const left=(minutes(end)-minutes(fmt.format(now))+1440)%1440||1440;
+    let ms=Math.floor(now.getTime()/60000)*60000+left*60000;
+    const shift=(minutes(end)-minutes(fmt.format(ms))+2160)%1440-720;
+    if(shift&&fmt.format(ms+shift*60000)===end)ms+=shift*60000;
+    return ms;
+  }
     // Only application-owned messages enter this catalogue; entity names and user text do not.
   const EN_MESSAGES = {
   "Значение": "Value",
@@ -322,6 +333,14 @@
   "Ночная заставка": "Night screen",
   "Ночная охрана": "Night armed",
   "Ночник": "Bedside light",
+  "Показать в служебном меню «Гасить экран вместо часов»": "Show “Turn screen off instead of clock” in the service menu",
+  "На каждой панели режим включается отдельно и сохраняется на следующие ночи. Первое касание только будит экран. Нужен киоск 1.4.0 и совместимая панель.": "Each panel remembers its own choice for future nights. The first tap only wakes the screen. Requires kiosk 1.4.0 and compatible hardware.",
+  "Гасить экран вместо часов": "Turn screen off instead of clock",
+  "{0}–{1} · Через {2} с без касаний": "{0}–{1} · After {2} s idle",
+  "Включается на самой панели": "Set on the panel",
+  "Обновите киоск до 1.4.0": "Update the kiosk to 1.4.0",
+  "Отключение недоступно на этой панели": "Screen off unavailable on this panel",
+  "Не удалось выключить экран. Оставлены часы.": "Could not turn the screen off. Keeping the clock.",
   "Ночное расписание": "Night schedule",
   "Ночные часы": "Night clock",
   "Ночные часы:": "Night clock:",
@@ -819,6 +838,16 @@
     ],c);
   }
   const MODE_NAMES={Auto:'Авто',Low:'Тихо',Mid:'Средний',High:'Макс.'};
+  function nightSwitchMarkup(c,t,icon){
+    const state=c._native||{},enabled=state.nightScreenSupported===true;
+    const help=enabled?t("{0}–{1} · Через {2} с без касаний",{0:c.night_start||'00:00',1:c.night_end||'08:00',2:c.idle_seconds||60})
+      :!window.HmiKiosk?t("Включается на самой панели")
+      :state.nightScreenSupported===false?t("Отключение недоступно на этой панели"):t("Обновите киоск до 1.4.0");
+    const name=t("Гасить экран вместо часов");
+    return `<button class="gw-fill gw-lock gw-night" data-action="service_night" role="switch" aria-label="${esc(name)}" aria-checked="${enabled&&state.nightScreenOff===true}" ${enabled?'':'disabled'}>
+      <span class="gw-leading-icon">${icon||widgetIcon('mdi:weather-night')}</span>
+      <span class="gw-name">${esc(name)}<small>${esc(help)}</small></span><span class="gw-toggle"></span></button>`;
+  }
   function widgetMarkup(w,hass,c) {
     const t=(key,values)=>tr(c,hass,key,values);
     const state=hass?.states?.[w.entity], a=state?.attributes||{}, valid=isValid(state), on=oneShot(w.entity)?!!c._completed?.has(w.entity):valid&&!['off','closed','idle'].includes(state.state);
@@ -833,6 +862,7 @@
     else if(w.type==='service_back'||w.type==='service_clock'||w.type==='service_exit')body=`<button class="gw-fill" data-action="${w.type}" aria-label="${esc(widgetLabel(w,hass,c))}">${w.type==='service_back'?ico:leadingIco}${w.type==='service_back'&&!w.label?'':name}</button>`;
     else if(w.type==='service_title')body=`${ico}<strong class="gw-text">${esc(w.label||c.service_menu?.title||t("Служебное меню"))}</strong>`;
     else if(w.type==='service_status')body=`${ico}<span class="gw-text">${esc(c._native?.owner?(c._native.locked?t("Выход и настройки защищены PIN"):t("Защита выключена")):t("Защита управляется на самой панели"))}</span>`;
+    else if(w.type==='service_schedule'&&w.visible&&c.allow_night_screen_off===true&&c._serviceMenu)body=nightSwitchMarkup(c,t,ico);
     else if(w.type==='service_schedule')body=`${ico}<span class="gw-text">${esc(t("Ночные часы: {0}–{1}\nПосле {2} с без касаний",{0:c.night_start||'00:00',1:c.night_end||'08:00',2:c.idle_seconds||60}))}</span>`;
     else if(w.type==='service_lock')body=`<button class="gw-fill gw-lock" data-action="service_lock" role="switch" aria-checked="${!!c._native?.locked}" ${c._native?.owner?'':'disabled'}>${leadingIco}${name}<span class="gw-toggle"></span></button>`;
     else if(w.type==='service_pin'){const seconds=Number(c._native?.pinGraceSeconds)||0,grace=seconds>0?formatNumber(seconds<60?seconds:seconds/60,0,c,hass)+' '+t(seconds<60?'с':'мин'):t("Запрашивать каждый раз");body=`<button class="gw-fill gw-security" data-action="service_pin" ${c._native?.pinUiVersion>=2?'':'disabled'}>${leadingIco}<span>${name}<small>${esc(c._native?.pinUiVersion>=2?(seconds>0?t("Не запрашивать: "):'')+grace:t("Настраивается на самой панели"))}</small></span></button>`;}
@@ -875,6 +905,12 @@
     .free-grid{color:var(--text,#f1f3f5)}.grid-widget button{background:var(--bg,#101418)}.grid-widget .gw-fill,.grid-widget .gw-device-label{background:none}.grid-widget .gw-adjust button{background:var(--surface,#1c2228)}.grid-widget small,.grid-widget em{color:var(--muted,#a2adb6)}.grid-widget button[aria-pressed=true]{background:var(--active,#3d2b1d);color:var(--accent,#f4b679)}.grid-widget .gw-toggle{background:var(--muted)}.grid-widget .gw-toggle:after{background:var(--text)}.grid-widget .gw-lock[aria-checked=true] .gw-toggle{background:var(--accent)}.grid-widget .gw-lock[aria-checked=true] .gw-toggle:after{background:var(--bg)}
     .gw-adjust b[aria-busy=true]{color:var(--accent)}
     .gw-service_links .gw-content{padding:0}
+    .gw-service_schedule:has(.gw-night){background:var(--surface)}
+    .gw-service_schedule .gw-content:has(.gw-night){padding:.55cqi 1.7cqi}
+    .grid-widget .gw-night{background:var(--surface);color:var(--text);padding:0;font-weight:500;line-height:1.14}
+    .grid-widget .gw-night .gw-name{min-width:0}
+    .grid-widget .gw-night small{display:block;font-weight:400;font-size:min(var(--wl),2.65cqi);text-align:var(--content-align);margin-top:.45cqi;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .grid-widget .gw-night:disabled{opacity:.78}
     .gw-service_links .gw-links button{min-height:min(100%,8.5cqi)!important;flex:1 0 auto;overflow:hidden;background:var(--wb);justify-content:var(--content-justify);padding:0 3cqi}
     .gw-service_links .gw-links button+button{border-top:1px solid var(--muted)}
     .gw-service_links .gw-links{gap:0;overscroll-behavior:contain}
@@ -1574,9 +1610,9 @@
   const PROVISION_CSS=`.android-setup{color-scheme:dark;background:#17212b;color:#edf2f7;border:1px solid #526273;border-radius:16px;width:min(760px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;font:15px/1.6 system-ui,sans-serif}.android-setup::backdrop{background:#060b13cc}.setup-head{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid #394754}.setup-head strong{font-size:21px}.setup-body{padding:12px 20px 24px}.setup-body>p{margin:8px 0 20px}.setup-actions{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0}.setup-info{overflow-wrap:anywhere;background:#101820;border:1px solid #435363;border-radius:10px;padding:14px}.setup-info p{margin:5px 0}.setup-body [data-result]{white-space:pre-wrap;overflow-wrap:anywhere;color:#f4c393;margin:16px 0}.setup-body details{border-top:1px solid #394754;padding-top:14px;color:#b6c6d6;font-size:13px}.setup-body summary{cursor:pointer;font-size:14px}.android-setup .field{display:flex;flex-direction:column;gap:6px;margin:12px 0;color:#c4d2e0}.android-setup input,.android-setup select{background:#101820;color:#edf2f7;border:1px solid #526273;border-radius:7px;padding:10px;font:inherit;min-width:0;width:100%}.android-setup input[type=checkbox]{width:auto}.android-setup button{font:inherit;border:1px solid #526273;background:#263544;color:#edf2f7;border-radius:8px;padding:10px 14px;cursor:pointer}.android-setup button:disabled{opacity:.4;cursor:default}.android-setup .primary{background:#f4b679;color:#211b14;border-color:#f4b679}.android-setup .check{display:flex;gap:10px;align-items:flex-start;margin:16px 0}.android-setup .hint{font-size:13px;color:#9fb2c6}.android-setup .fields-2{display:grid;grid-template-columns:2fr 1fr;gap:12px}.android-trigger{font-size:12px!important}@media(max-width:760px){.android-setup{width:calc(100vw - 12px);max-height:calc(100dvh - 12px)}.android-setup .setup-actions button{width:100%}.topbar{flex-wrap:wrap}}`;
 
   class HmiRoomPanel extends HTMLElement {
-    static get version(){return '0.7.1';}
+    static get version(){return '0.8.0';}
     get updateBlocked(){
-      return !!(this.busy||this.targets.size||this.gesture||this.alarmRequest||this.clockPreview||
+      return !!(this.busy||this.targets.size||this.gesture||this.alarmRequest||this.clockPreview||this.nightBlank||
         this.q('[data-overlay]:not([hidden])')||this.currentPage?.kind==='menu'||
         (!this.preview&&Date.now()-this.lastTouch<2000));
     }
@@ -1584,6 +1620,16 @@
       super(); this.attachShadow({mode:'open'}); this.lastTouch=Date.now(); this.clockPreview=false; this.clockShown=false; this.busy=false;
       this.targets=new Map();this.completed=new Map();this.epoch=0;
       this.onNativeAdmin=()=>this.open('settings'); this.onNativeState=()=>{this.refreshNativeState();this.applyBrightness(true);};
+      this.onNativeWake=()=>{
+        if(this.preview||!this.config)return;
+        this.gesture=null;this.lastTouch=this.wokeAt=Date.now();this.clockPreview=false;
+        this.setClock(false);this.applyBrightness(true);
+      };
+      this.onSleepFailed=()=>{
+        if(!this.nightBlank)return;
+        this.nightBlank=false;this.q('.clock')?.classList.remove('screen-off');
+        this.notice(this.t("Не удалось выключить экран. Оставлены часы."));
+      };
       this.shadowRoot.addEventListener('pointerdown',e=>{this.swipeClickPending=false;if(this.preview)return;if(this.clockShown){this.clockPreview=false;this.lastTouch=Date.now();this.wokeAt=Date.now();this.setClock(false);e.preventDefault();e.stopImmediatePropagation();}else this.lastTouch=Date.now();},true);
       this.shadowRoot.addEventListener('click',e=>{if(this.preview||this.swipeClickPending||Date.now()-(this.wokeAt||0)<450){this.swipeClickPending=false;e.preventDefault();e.stopImmediatePropagation();}},true);
       this.shadowRoot.addEventListener('pointerdown',e=>this.beginSwipe(e),true);
@@ -1645,9 +1691,11 @@
     connectedCallback() {
       this.timer=setInterval(()=>this.tick(),1000);
       window.addEventListener('hmi-admin',this.onNativeAdmin); window.addEventListener('hmi-kiosk-state',this.onNativeState);
+      window.addEventListener('hmi-kiosk-wake',this.onNativeWake);
+      window.addEventListener('hmi-kiosk-sleep-failed',this.onSleepFailed);
       this.ensureDialog(); this.tick(); this.refreshNativeState();
     }
-    disconnectedCallback(){clearInterval(this.timer);this.resetCommands();this.appliedBrightness=null;window.removeEventListener('hmi-admin',this.onNativeAdmin);window.removeEventListener('hmi-kiosk-state',this.onNativeState);this.shadowRoot.querySelector('dialog')?.close();}
+    disconnectedCallback(){clearInterval(this.timer);this.resetCommands();this.appliedBrightness=null;window.removeEventListener('hmi-admin',this.onNativeAdmin);window.removeEventListener('hmi-kiosk-state',this.onNativeState);window.removeEventListener('hmi-kiosk-wake',this.onNativeWake);window.removeEventListener('hmi-kiosk-sleep-failed',this.onSleepFailed);this.shadowRoot.querySelector('dialog')?.close();}
     ensureDialog(){const d=this.shadowRoot.querySelector('dialog');if(d&&this.isConnected&&!d.open){try{d.showModal();}catch(_){requestAnimationFrame(()=>this.ensureDialog());}}}
     q(s){return this.shadowRoot.querySelector(s);}
     all(s){return this.shadowRoot.querySelectorAll(s);}
@@ -1763,7 +1811,24 @@
     moveSwipe(e){const g=this.gesture;if(!g||g.id!==e.pointerId)return;const dx=(e.clientX-g.x)*g.scale,dy=(e.clientY-g.y)*g.scale;if(Math.abs(dx)>20&&Math.abs(dx)>Math.abs(dy)*1.5){g.moved=true;this.swipeClickPending=true;e.preventDefault();}}
     endSwipe(e){const g=this.gesture;this.gesture=null;if(!g||g.id!==e.pointerId)return;const dx=(e.clientX-g.x)*g.scale,dy=(e.clientY-g.y)*g.scale;if(g.moved)this.swipeClickPending=true;if(Math.abs(dx)<60||Math.abs(dy)>Math.abs(dx)*.5||Date.now()-g.time>1200)return;const pages=this.pageList(),index=pages.findIndex(p=>p.id===(this.activePage||'main')),next=pages[index+(dx<0?1:-1)];if(next){e.preventDefault();this.swipeClickPending=true;this.navigate(next.id);}}
     renderServiceMenu(){
-      const grid=this.q('.service-grid');if(!grid)return;this._serviceWidgets=serviceWidgets(this.config);patchMarkup(grid,this._serviceWidgets.map(w=>widgetMarkup(w,this._hass,{...this.runtimeConfig(),_native:this.nativeState})).join(''));grid.style.setProperty('--bg',color(this.config.service_menu?.background,color(this.config.background,palette(this.config).bg)));
+      const grid=this.q('.service-grid');if(!grid)return;
+      this._serviceWidgets=serviceWidgets(this.config);
+      const options={...this.runtimeConfig(),_native:this.nativeState,_serviceMenu:true};
+      patchMarkup(grid,this._serviceWidgets.map(w=>widgetMarkup(w,this._hass,options)).join(''));
+      grid.style.setProperty('--bg',color(this.config.service_menu?.background,color(this.config.background,palette(this.config).bg)));
+      // Older custom menus may have deleted the schedule. Keep the switch
+      // accessible in a separate row without writing over their coordinates.
+      const fallback=this.config.allow_night_screen_off===true&&!this._serviceWidgets.some(w=>w.type==='service_schedule'&&w.visible);
+      let dock=this.q('.night-dock');
+      grid.classList.toggle('with-night-dock',fallback);
+      if(!fallback){dock?.remove();return;}
+      if(!dock){
+        dock=document.createElement('div');dock.className='night-dock free-grid';
+        dock.onclick=e=>{if(e.target.closest('[data-action="service_night"]:not(:disabled)'))this.widgetAction({},'service_night');};
+        grid.after(dock);
+      }
+      const w=styleWidget(normalizeWidget({id:'night_dock',type:'service_schedule',x:0,y:0,w:480,h:480,font_size:15}),options);
+      patchMarkup(dock,widgetMarkup(w,this._hass,{...options,panel_width:480,panel_height:480}));
     }
     previewClock(){this.close();this.clockPreview=true;this.previewUntil=Date.now()+120000;this.setClock(true);this.tick();}
     service(domain,service,data,{guard,done}={}){
@@ -1807,6 +1872,10 @@
         if(this.q('[data-overlay="settings"]').hidden)return;
         if(action==='service_back')this.close();
         else if(action==='service_clock')this.previewClock();
+        else if(action==='service_night'&&this.config.allow_night_screen_off===true&&this.nativeState?.nightScreenSupported===true){
+          window.HmiKiosk?.setNightScreenOff?.(!this.nativeState.nightScreenOff);
+          this.refreshNativeState();
+        }
         else if(action==='service_exit')window.HmiKiosk?.exitKiosk();
         else if(action==='service_pin'){if(typeof window.HmiKiosk?.openPinSettings==='function')window.HmiKiosk.openPinSettings();else this.notice(this.t("Обновите приложение киоска для настройки PIN"));}
         else if(action==='service_lock'){window.HmiKiosk?.setChildLock(!this.nativeState?.locked);this.refreshNativeState();}
@@ -1907,7 +1976,23 @@
       this.q('[data-native-status]').textContent=state.owner?(state.locked?this.t("Выход и настройки защищены PIN"):this.t("Защита выключена")):(window.HmiKiosk?this.t("Режим киоска ещё не настроен"):this.t("Защита управляется на самой панели"));
       this.q('.protection').style.opacity=state.owner&&state.locked?'1':'.25';this.q('[data-exit]').hidden=!window.HmiKiosk;
     }
-    setClock(visible){if(this.preview)return;if(visible){const idle=this.lastTouch;this.close();this.lastTouch=idle;}this.clockShown=visible;this.q('.clock').hidden=!visible;this.applyBrightness();}
+    setClock(visible){
+      if(this.preview)return;
+      if(visible){const idle=this.lastTouch;this.close();this.lastTouch=idle;}
+      this.clockShown=visible;
+      const clock=this.q('.clock');clock.hidden=!visible;
+      this.nightBlank=false;clock.classList.remove('screen-off');
+      this.applyBrightness();
+      if(!visible||!this.isConnected||this.clockPreview||this.config.allow_night_screen_off!==true||
+         this.nativeState?.nightScreenSupported!==true||this.nativeState.nightScreenOff!==true||
+         typeof window.HmiKiosk?.sleepUntil!=='function')return;
+      const zone=timezoneFor(this.config,this._hass),now=new Date();
+      if(!inNight(now,this.config.night_start,this.config.night_end,zone))return;
+      const morning=morningDeadline(now,this.config.night_end,zone);
+      if(morning-now.getTime()<2500)return;
+      this.nightBlank=true;clock.classList.add('screen-off');
+      try{window.HmiKiosk.sleepUntil(morning);}catch(_){this.onSleepFailed();}
+    }
     tick(){if(this.preview||!this.config||!this.q('.clock'))return;const now=new Date();
       if(this.sourceHass&&!!this.offline===this.online){this.syncConnection();this.update();}
       for(const [id,p] of this.targets)if(Date.now()>p.until){
@@ -1933,6 +2018,8 @@
     .offline{position:absolute;z-index:4;bottom:0;left:0;right:0;height:8%;display:flex;align-items:center;justify-content:center;background:#663527;color:#fff;font-size:min(3.2cqi,4.2dvh);pointer-events:none}
     .is-offline.grid-mode>.free-grid{inset:0 4% 8%}
     .is-offline .page-dots{bottom:calc(8% + 1cqi)}
+    .clock.screen-off>*{visibility:hidden}.clock.screen-off~.notice{display:none}
+    .service-grid.with-night-dock{bottom:14%}.service-overlay>.night-dock{inset:87% 3.33% 2%}
     .is-offline .grid-widget button:disabled{opacity:.74}
     .is-offline:not(.grid-mode){padding-bottom:10%}
     .notice{pointer-events:none}
@@ -2056,7 +2143,7 @@
       const size=panelSize(this.draft),zoom=this.dialog.querySelector('[data-zoom]').value,wrap=this.dialog.querySelector('.canvas-wrap');themeStyle(canvas,this.draft);canvas.dataset.guideTheme=this.draft.theme||'dark';wrap.style.aspectRatio=`${size.width} / ${size.height}`;wrap.style.maxWidth='none';wrap.style.width=zoom==='fit'?`min(100%,calc((100dvh - 330px) * ${size.width/size.height}))`:`min(100%,${size.width*Number(zoom)}px)`;canvas.setAttribute('aria-label',this.t("Макет панели {0} на {1} пикселей",{0:size.width,1:size.height}));this.dialog.querySelector('[data-canvas-size]').textContent=this.t("{0} × {1} · изменения ещё не опубликованы",{0:size.width,1:size.height});canvas.style.setProperty('--bg',color(this.editPage==='service'?this.draft.service_menu.background:this.currentPage?.background,color(this.draft.background,palette(this.draft).bg)));canvas.style.setProperty('--step',100*this.snap/size.width+'cqi');
       if(this.thresholdTest?.widget!==this.widget)this.thresholdTest=null;
       this.syncThresholds?.();
-      canvas.innerHTML=this.widgets.map(w=>widgetMarkup(w,this._hass,{...this.draft,_editing:true,_thresholdTest:this.thresholdTest?.widget===w?this.thresholdTest.value:null,_native:{owner:true,locked:true,pinUiVersion:2,pinGraceLabel:this.t("Запрашивать каждый раз"),pinGraceSeconds:0}})).join('');
+      canvas.innerHTML=this.widgets.map(w=>widgetMarkup(w,this._hass,{...this.draft,_editing:true,_serviceMenu:this.editPage==='service',_thresholdTest:this.thresholdTest?.widget===w?this.thresholdTest.value:null,_native:{owner:true,locked:true,nightScreenSupported:true,pinUiVersion:2,pinGraceLabel:this.t("Запрашивать каждый раз"),pinGraceSeconds:0}})).join('');
       if(this.currentPage?.kind==='menu')canvas.insertAdjacentHTML('beforeend',`<div class="editor-menu-bar">← ${esc(this.currentPage.title)}</div>`);
       canvas.querySelectorAll('[data-widget-id]').forEach(el=>{const w=this.widgets.find(w=>w.id===el.dataset.widgetId);if(!w.visible)el.classList.add('editor-hidden');el.classList.toggle('selected',w.id===this.selected);if(w.id===this.selected){el.insertAdjacentHTML('beforeend',`<span class="selection-label">${esc(this.t(TYPES[w.type]))} · ${Math.round(w.w)} × ${Math.round(w.h)}</span>${['nw','n','ne','e','se','s','sw','w'].map(h=>`<span class="resize-handle ${h}" data-handle="${h}"></span>`).join('')}${['n','e','s','w'].map(h=>`<span class="resize-edge ${h}" data-handle="${h}"></span>`).join('')}`);}});
       this.renderAlignmentGuides(canvas);
@@ -2094,7 +2181,7 @@
     renderWidgetVisualSettings(box,w){
       if(w.type==='shape')return;const section=document.createElement('section');section.className='widget-visual-settings';
       const options=(list,value)=>`<option value="inherit" ${!value||value==='inherit'?'selected':''}>${esc(this.t('Как у панели'))}</option>`+Object.entries(list).map(([key,title])=>`<option value="${key}" ${value===key?'selected':''}>${esc(this.t(title))}</option>`).join('');
-      const interactive=['light','humidifier','button','alarm','keypad','navigation','settings','service_lock','service_pin','service_clock','service_exit','service_back','service_links'].includes(w.type),p=palette(this.draft);
+      const interactive=['light','humidifier','button','alarm','keypad','navigation','settings','service_lock','service_schedule','service_pin','service_clock','service_exit','service_back','service_links'].includes(w.type),p=palette(this.draft);
       section.innerHTML=`<label class="field">${esc(this.t('Выравнивание содержимого'))}<select data-field="content_align">${options(CONTENT_ALIGNMENTS,w.content_align)}</select></label>${interactive?`<label class="field">${esc(this.t('Активная кнопка'))}<select data-field="active_style">${options(ACTIVE_STYLES,w.active_style)}</select></label><div class="fields-2">${this.field('active_color',this.t('Цвет состояния'),color(w.active_color,p.accent),'color')}${this.field('active_background',this.t('Фон подсветки'),color(w.active_background,w.active_color?mixHex(w.active_color,p.surface):p.active),'color')}</div><button data-reset-widget-visual>${esc(this.t('Наследовать подсветку панели'))}</button>`:''}`;
       box.querySelector('[data-field="icon_color"]').closest('.fields-2').after(section);
       section.querySelector('[data-reset-widget-visual]')?.addEventListener('click',()=>this.mutate(()=>{delete w.active_style;delete w.active_color;delete w.active_background;},this.t('Наследовать подсветку панели')));
@@ -2162,8 +2249,8 @@
       section.querySelector('[data-extra-add]').onclick=()=>{this.remember(null,this.t("Добавить дополнительный параметр"));w.details_entities=[...rows,{entity:'',label:''}];this.renderInspector();this.renderHistory();};
     }
     renderScreen(box){
-      box.innerHTML=`<h3>${esc(this.t("Настройки экрана"))}</h3>${this.field('room',this.t("Название комнаты"),this.draft.room)}${this.field('background',this.t("Фон экрана"),this.currentPage?.background||this.draft.background||palette(this.draft).bg,'color')}<div class="clock-entity"></div><h4>${esc(this.t("Ночная заставка"))}</h4><div class="fields-2">${this.field('night_start',this.t("Начало ночи"),this.draft.night_start,'time')}${this.field('night_end',this.t("Конец ночи"),this.draft.night_end,'time')}</div>${this.field('idle_seconds',this.t("Без касаний, секунд"),this.draft.idle_seconds,'number','min="10" max="3600"')}${this.field('timezone',this.t("Часовой пояс"),this.draft.timezone)}<h4>${esc(this.t("Яркость панели, %"))}</h4><div class="fields-2">${this.field('day_brightness',this.t("Основной экран"),panelBrightness(this.draft,false),'number','min="3.5" max="90" step="0.5"')}${this.field('night_brightness',this.t("Ночные часы"),panelBrightness(this.draft,true),'number','min="3.5" max="90" step="0.5"')}</div><p class="hint">${esc(this.t("Киоск поддерживает яркость от 3,5 до 90 %. Значения применяются при загрузке панели и смене экрана часов."))}</p><p class="hint">${esc(this.t("Время и температура на ночной заставке сохраняются. PIN и защита от детей настраиваются на самой панели через служебное меню."))}</p><button data-cmd="template">${esc(this.t("Восстановить исходный макет"))}</button>`;
-      box.querySelectorAll('[data-field]').forEach(input=>input.onchange=()=>{const k=input.dataset.field;let v=input.type==='number'?Number(input.value):input.value;if(k==='timezone'){input.setCustomValidity('');try{new Intl.DateTimeFormat('ru-RU',{timeZone:v||timezoneFor({},this._hass)});}catch(_){input.setCustomValidity(this.t("Неизвестный часовой пояс"));input.reportValidity();return;}}if(k.endsWith('_brightness')&&input.value!==''){v=Math.round(clamp(v,3.5,90)*2)/2;input.value=String(v);}if(input.type==='number'&&(!input.checkValidity()||!Number.isFinite(v))){input.reportValidity();return;}if(!v&&['night_start','night_end'].includes(k))return;this.remember(null,this.fieldAction(k));const target=k==='background'&&this.currentPage?this.currentPage:this.draft;target[k]=v;this.renderCanvas();this.renderHistory();});
+      box.innerHTML=`<h3>${esc(this.t("Настройки экрана"))}</h3>${this.field('room',this.t("Название комнаты"),this.draft.room)}${this.field('background',this.t("Фон экрана"),this.currentPage?.background||this.draft.background||palette(this.draft).bg,'color')}<div class="clock-entity"></div><h4>${esc(this.t("Ночная заставка"))}</h4><div class="fields-2">${this.field('night_start',this.t("Начало ночи"),this.draft.night_start,'time')}${this.field('night_end',this.t("Конец ночи"),this.draft.night_end,'time')}</div>${this.field('idle_seconds',this.t("Без касаний, секунд"),this.draft.idle_seconds,'number','min="10" max="3600"')}${this.field('timezone',this.t("Часовой пояс"),this.draft.timezone)}<h4>${esc(this.t("Яркость панели, %"))}</h4><div class="fields-2">${this.field('day_brightness',this.t("Основной экран"),panelBrightness(this.draft,false),'number','min="3.5" max="90" step="0.5"')}${this.field('night_brightness',this.t("Ночные часы"),panelBrightness(this.draft,true),'number','min="3.5" max="90" step="0.5"')}</div><p class="hint">${esc(this.t("Киоск поддерживает яркость от 3,5 до 90 %. Значения применяются при загрузке панели и смене экрана часов."))}</p><label class="check night-option"><input type="checkbox" data-field="allow_night_screen_off" ${this.draft.allow_night_screen_off===true?'checked':''}><span>${esc(this.t("Показать в служебном меню «Гасить экран вместо часов»"))}</span></label><p class="hint">${esc(this.t("На каждой панели режим включается отдельно и сохраняется на следующие ночи. Первое касание только будит экран. Нужен киоск 1.4.0 и совместимая панель."))}</p><button data-cmd="template">${esc(this.t("Восстановить исходный макет"))}</button>`;
+      box.querySelectorAll('[data-field]').forEach(input=>input.onchange=()=>{const k=input.dataset.field;let v=input.type==='checkbox'?input.checked:input.type==='number'?Number(input.value):input.value;if(k==='timezone'){input.setCustomValidity('');try{new Intl.DateTimeFormat('ru-RU',{timeZone:v||timezoneFor({},this._hass)});}catch(_){input.setCustomValidity(this.t("Неизвестный часовой пояс"));input.reportValidity();return;}}if(k.endsWith('_brightness')&&input.value!==''){v=Math.round(clamp(v,3.5,90)*2)/2;input.value=String(v);}if(input.type==='number'&&(!input.checkValidity()||!Number.isFinite(v))){input.reportValidity();return;}if(!v&&['night_start','night_end'].includes(k))return;this.remember(null,this.fieldAction(k));const target=k==='background'&&this.currentPage?this.currentPage:this.draft;target[k]=v;this.renderCanvas();this.renderHistory();});
       const holder=box.querySelector('.clock-entity');
       if(customElements.get('ha-form')){const form=document.createElement('ha-form');form.hass=this._hass;form.data={temperature:this.draft.temperature||''};form.schema=[{name:'temperature',selector:{entity:{domain:['sensor']}}}];form.computeLabel=()=> this.t("Температура на ночной заставке");form.addEventListener('value-changed',e=>{e.stopPropagation();this.remember(null,this.t("Выбрать температуру на заставке"));this.draft.temperature=e.detail.value.temperature||'';this.renderHistory();});holder.append(form);}
       else{holder.innerHTML=this.field('temperature',this.t("Датчик для ночных часов"),this.draft.temperature||'');holder.querySelector('input').onchange=e=>{this.remember(null,this.t("Выбрать температуру на заставке"));this.draft.temperature=e.target.value;this.renderHistory();};}
@@ -2267,7 +2354,7 @@
       this.mutate(()=>{const w=this.widget;if(e.shiftKey){w.w=clamp(w.w+delta[0],32,panelSize(this.draft).width-w.x);w.h=clamp(w.h+delta[1],32,panelSize(this.draft).height-w.y);}else{w.x=clamp(w.x+delta[0],0,panelSize(this.draft).width-w.w);w.y=clamp(w.y+delta[1],0,panelSize(this.draft).height-w.h);}},e.shiftKey?this.t("Изменить размер элемента"):this.t("Переместить элемент"));
     }
     async importFile(file){
-      if(!file)return;try{if(file.size>MAX_LAYOUT_BYTES)throw new Error(this.t("Файл слишком большой"));const c=JSON.parse(await file.text());if(!c||typeof c!=='object'||!Array.isArray(c.widgets))throw new Error(this.t("В файле нет макета панели"));const widgets=splitHeaderWidgets(c.widgets,c),pages=normalizePages(c.pages||[],c);new Intl.DateTimeFormat('ru-RU',{timeZone:timezoneFor(c,this._hass)});if(c.night_start&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(c.night_start))throw new Error(this.t("Неверное время"));if(c.night_end&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(c.night_end))throw new Error(this.t("Неверное время"));const next={...this.draft,...c,panel_width:panelSize(c).width,panel_height:panelSize(c).height,type:'custom:'+TAG,widgets,pages,layout_version:4};next.service_menu={...c.service_menu,widgets:serviceWidgets({...next,service_menu:c.service_menu})};this.remember(null,this.t("Загрузить макет"));this.draft=next;this.editPage='main';this.selected=widgets[0]?.id;this.renderSelection();this.status(this.t("Макет загружен. Проверьте устройства для этой комнаты."));}catch(e){this.status(this.t("Не удалось загрузить: ")+e.message);}finally{this.dialog.querySelector('[data-file]').value='';}
+      if(!file)return;try{if(file.size>MAX_LAYOUT_BYTES)throw new Error(this.t("Файл слишком большой"));const c=JSON.parse(await file.text());if(!c||typeof c!=='object'||!Array.isArray(c.widgets))throw new Error(this.t("В файле нет макета панели"));const widgets=splitHeaderWidgets(c.widgets,c),pages=normalizePages(c.pages||[],c);new Intl.DateTimeFormat('ru-RU',{timeZone:timezoneFor(c,this._hass)});if(c.night_start&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(c.night_start))throw new Error(this.t("Неверное время"));if(c.night_end&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(c.night_end))throw new Error(this.t("Неверное время"));const next={...this.draft,...c,allow_night_screen_off:c.allow_night_screen_off===true,panel_width:panelSize(c).width,panel_height:panelSize(c).height,type:'custom:'+TAG,widgets,pages,layout_version:4};next.service_menu={...c.service_menu,widgets:serviceWidgets({...next,service_menu:c.service_menu})};this.remember(null,this.t("Загрузить макет"));this.draft=next;this.editPage='main';this.selected=widgets[0]?.id;this.renderSelection();this.status(this.t("Макет загружен. Проверьте устройства для этой комнаты."));}catch(e){this.status(this.t("Не удалось загрузить: ")+e.message);}finally{this.dialog.querySelector('[data-file]').value='';}
     }
     status(message){this.dialog.querySelector('.builder-status').textContent=message;}
     requestExit(){
@@ -2297,6 +2384,7 @@
     }
   }
   const EDITOR_CSS=`
+    .builder .night-option{align-items:flex-start;line-height:1.45;margin:12px 0 6px}.night-option input{flex-shrink:0;margin-top:3px}
     .build-version{display:inline-block;vertical-align:middle;white-space:nowrap;margin-inline-start:8px;padding:2px 7px;border-radius:6px;border:1px solid #495d70;background:#233242;color:#d8e6f4;font-size:12px;font-weight:600;line-height:1.35;font-variant-numeric:tabular-nums}
     .build-version.pending{background:#403022;border-color:#976536;color:#ffd3a1}
     :host{display:block;font-family:var(--paper-font-body1_-_font-family,system-ui,sans-serif);color:var(--primary-text-color,#e8edf2);font-size:14px}*{box-sizing:border-box}button,input,select,textarea{font:inherit}button{cursor:pointer;border:1px solid #46505c;border-radius:9px;background:#27313c;color:#e8edf2;padding:9px 12px}button:hover{background:#344352}button:disabled{opacity:.35;cursor:default}.primary{background:#f4b679;color:#211b14;border-color:#f4b679;font-weight:600}.primary:hover{background:#ffd1a3}.intro{padding:16px;display:flex;flex-direction:column;gap:12px;border:1px solid var(--divider-color,#647080);border-radius:12px}.intro p{margin:0;line-height:1.6}.intro small{opacity:.7}.intro strong{font-size:18px}.intro button{align-self:flex-start}.builder{color-scheme:dark;background:#151b23;color:#e8edf2;border:1px solid #394351;border-radius:16px;width:min(1440px,calc(100vw - 24px));height:min(940px,calc(100dvh - 24px));max-width:none;max-height:none;padding:0;overflow:hidden;box-shadow:0 24px 100px #0008}.builder::backdrop{background:#060b13bb}.builder-shell{height:100%;display:flex;flex-direction:column}.topbar{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid #313c49;gap:16px;flex-shrink:0}.topbar strong{font-size:20px}.topbar small{display:block;color:#93a4b6;margin-top:6px;font-size:12px}.top-actions{display:flex;gap:8px}.workspace{display:grid;grid-template-columns:220px minmax(280px,1fr) 310px;flex:1;min-height:0}.palette,.inspector{padding:16px;overflow:auto;background:#1b232d}.palette{border-right:1px solid #313c49}.inspector{border-left:1px solid #313c49}h3{font-size:15px;margin:0 0 12px}h4{font-size:13px;margin:20px 0 10px;color:#b6c4d3}.hint{font-size:12px;color:#90a2b4;line-height:1.5}.add-grid{display:grid;gap:5px;margin-bottom:24px}.add-grid button{text-align:left;font-size:12px;padding:7px 9px;background:#222d39;border-color:#354352}.layers{display:grid;gap:6px}.layers button{text-align:left;padding:8px;overflow:hidden;background:#202a35}.layers button span,.layers button small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.layers button small{font-size:10px;color:#92a4b8;margin-top:3px}.layers button.chosen{border-color:#f4b679;background:#3b3026}.screen-settings{width:100%;margin-top:16px}.stage{overflow:auto;display:flex;flex-direction:column;align-items:center;padding:16px;gap:16px;background:radial-gradient(ellipse at 50% 20%,#263546,#141d28)}.toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;width:100%;justify-content:center;font-size:12px}.toolbar button{padding:7px 9px;font-size:12px}.toolbar label{display:flex;align-items:center;gap:6px;color:#a1b3c6}.toolbar select{width:64px;padding:5px;background:#202b38;color:#e8edf2;border:1px solid #46505c;border-radius:6px}.canvas-wrap{width:min(100%,480px);aspect-ratio:1;flex-shrink:0;position:relative;border-radius:18px;box-shadow:0 15px 45px #0007;outline:1px solid #4a5665}.canvas{position:relative!important;width:100%;height:100%;touch-action:none;overflow:visible!important;background-color:var(--bg)!important;border-radius:18px;outline:none}.canvas:after{content:'';position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(#8e9eb00b 1px,transparent 1px),linear-gradient(90deg,#8e9eb00b 1px,transparent 1px);background-size:var(--step) var(--step);z-index:45;border-radius:18px}.canvas .grid-widget{cursor:move;touch-action:none;overflow:visible}.canvas .gw-content{pointer-events:none;overflow:hidden;border-radius:inherit}.canvas .gw-shape{pointer-events:auto}.canvas .selected{outline:2px solid #f4b679;z-index:50}.canvas .gw-hidden{display:block;opacity:.25}.selection-label{position:absolute;bottom:100%;left:0;background:#f4b679;color:#251e17;font:10px system-ui,sans-serif;white-space:nowrap;padding:3px 5px;border-radius:4px 4px 0 0;pointer-events:none;z-index:52}.resize-handle{position:absolute;width:12px;height:12px;background:#f4b679;border:2px solid #152231;border-radius:3px;z-index:53}.resize-handle.nw{left:-6px;top:-6px;cursor:nwse-resize}.resize-handle.ne{right:-6px;top:-6px;cursor:nesw-resize}.resize-handle.sw{left:-6px;bottom:-6px;cursor:nesw-resize}.resize-handle.se{right:-6px;bottom:-6px;cursor:nwse-resize}.stage-hint{font-size:12px;line-height:1.7;color:#a0b2c6;text-align:center}.transfer{display:flex;gap:8px}.transfer button{font-size:12px}.builder-status{color:#f4b679;font-size:12px;line-height:1.5;margin:0;max-width:480px}.widget-actions{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:16px}.widget-actions button{font-size:11px;padding:6px 8px}.danger{color:#ffb7b0}.fields-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.field{display:flex;flex-direction:column;gap:6px;font-size:12px;color:#b7c7d8;margin-bottom:12px;min-width:0}.field input,.field select,.field textarea{width:100%;min-width:0;background:#111923;border:1px solid #465463;border-radius:7px;color:#f1f5f9;padding:9px;outline:none}.field input:focus,.field textarea:focus,.field select:focus{border-color:#f4b679}.field input[type=color]{padding:3px;height:36px}.field textarea{resize:vertical;min-height:80px}.check{display:flex;align-items:center;gap:10px;font-size:12px;margin:16px 0}.check input{accent-color:#f4b679}.ha-selectors,.clock-entity{margin-top:14px;--primary-text-color:#e8edf2;--secondary-text-color:#93a4b6;--card-background-color:#1b232d;--ha-color-form-background:#111923;--ha-color-form-background-disabled:#202b38;--ha-color-border-neutral-loud:#465463;--input-fill-color:#111923;--input-ink-color:#e8edf2;--input-label-ink-color:#a1b3c6}.ha-selectors ha-form{display:block}

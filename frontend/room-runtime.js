@@ -13,6 +13,17 @@
     const a=minutes(start), b=minutes(end);
     return a===b || (a<b ? n>=a && n<b : n>=a || n<b);
   }
+  // Compute an absolute deadline using HA's time zone, even when Android is
+  // set to another zone. Recheck the offset across a daylight-saving change.
+  function morningDeadline(now,end,timezone){
+    const fmt=new Intl.DateTimeFormat('en-GB',{timeZone:timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+    const minutes=s=>Number(s.slice(0,2))*60+Number(s.slice(3,5));
+    const left=(minutes(end)-minutes(fmt.format(now))+1440)%1440||1440;
+    let ms=Math.floor(now.getTime()/60000)*60000+left*60000;
+    const shift=(minutes(end)-minutes(fmt.format(ms))+2160)%1440-720;
+    if(shift&&fmt.format(ms+shift*60000)===end)ms+=shift*60000;
+    return ms;
+  }
   /* @grid-i18n */
   /* @grid-core */
   /* @grid-visuals */
@@ -23,9 +34,9 @@
   /* @grid-alarm */
   /* @grid-provisioner */
   class HmiRoomPanel extends HTMLElement {
-    static get version(){return '0.7.1';}
+    static get version(){return '0.8.0';}
     get updateBlocked(){
-      return !!(this.busy||this.targets.size||this.gesture||this.alarmRequest||this.clockPreview||
+      return !!(this.busy||this.targets.size||this.gesture||this.alarmRequest||this.clockPreview||this.nightBlank||
         this.q('[data-overlay]:not([hidden])')||this.currentPage?.kind==='menu'||
         (!this.preview&&Date.now()-this.lastTouch<2000));
     }
@@ -33,6 +44,16 @@
       super(); this.attachShadow({mode:'open'}); this.lastTouch=Date.now(); this.clockPreview=false; this.clockShown=false; this.busy=false;
       this.targets=new Map();this.completed=new Map();this.epoch=0;
       this.onNativeAdmin=()=>this.open('settings'); this.onNativeState=()=>{this.refreshNativeState();this.applyBrightness(true);};
+      this.onNativeWake=()=>{
+        if(this.preview||!this.config)return;
+        this.gesture=null;this.lastTouch=this.wokeAt=Date.now();this.clockPreview=false;
+        this.setClock(false);this.applyBrightness(true);
+      };
+      this.onSleepFailed=()=>{
+        if(!this.nightBlank)return;
+        this.nightBlank=false;this.q('.clock')?.classList.remove('screen-off');
+        this.notice(this.t("Не удалось выключить экран. Оставлены часы."));
+      };
       this.shadowRoot.addEventListener('pointerdown',e=>{this.swipeClickPending=false;if(this.preview)return;if(this.clockShown){this.clockPreview=false;this.lastTouch=Date.now();this.wokeAt=Date.now();this.setClock(false);e.preventDefault();e.stopImmediatePropagation();}else this.lastTouch=Date.now();},true);
       this.shadowRoot.addEventListener('click',e=>{if(this.preview||this.swipeClickPending||Date.now()-(this.wokeAt||0)<450){this.swipeClickPending=false;e.preventDefault();e.stopImmediatePropagation();}},true);
       this.shadowRoot.addEventListener('pointerdown',e=>this.beginSwipe(e),true);
@@ -94,9 +115,11 @@
     connectedCallback() {
       this.timer=setInterval(()=>this.tick(),1000);
       window.addEventListener('hmi-admin',this.onNativeAdmin); window.addEventListener('hmi-kiosk-state',this.onNativeState);
+      window.addEventListener('hmi-kiosk-wake',this.onNativeWake);
+      window.addEventListener('hmi-kiosk-sleep-failed',this.onSleepFailed);
       this.ensureDialog(); this.tick(); this.refreshNativeState();
     }
-    disconnectedCallback(){clearInterval(this.timer);this.resetCommands();this.appliedBrightness=null;window.removeEventListener('hmi-admin',this.onNativeAdmin);window.removeEventListener('hmi-kiosk-state',this.onNativeState);this.shadowRoot.querySelector('dialog')?.close();}
+    disconnectedCallback(){clearInterval(this.timer);this.resetCommands();this.appliedBrightness=null;window.removeEventListener('hmi-admin',this.onNativeAdmin);window.removeEventListener('hmi-kiosk-state',this.onNativeState);window.removeEventListener('hmi-kiosk-wake',this.onNativeWake);window.removeEventListener('hmi-kiosk-sleep-failed',this.onSleepFailed);this.shadowRoot.querySelector('dialog')?.close();}
     ensureDialog(){const d=this.shadowRoot.querySelector('dialog');if(d&&this.isConnected&&!d.open){try{d.showModal();}catch(_){requestAnimationFrame(()=>this.ensureDialog());}}}
     q(s){return this.shadowRoot.querySelector(s);}
     all(s){return this.shadowRoot.querySelectorAll(s);}
@@ -212,7 +235,24 @@
     moveSwipe(e){const g=this.gesture;if(!g||g.id!==e.pointerId)return;const dx=(e.clientX-g.x)*g.scale,dy=(e.clientY-g.y)*g.scale;if(Math.abs(dx)>20&&Math.abs(dx)>Math.abs(dy)*1.5){g.moved=true;this.swipeClickPending=true;e.preventDefault();}}
     endSwipe(e){const g=this.gesture;this.gesture=null;if(!g||g.id!==e.pointerId)return;const dx=(e.clientX-g.x)*g.scale,dy=(e.clientY-g.y)*g.scale;if(g.moved)this.swipeClickPending=true;if(Math.abs(dx)<60||Math.abs(dy)>Math.abs(dx)*.5||Date.now()-g.time>1200)return;const pages=this.pageList(),index=pages.findIndex(p=>p.id===(this.activePage||'main')),next=pages[index+(dx<0?1:-1)];if(next){e.preventDefault();this.swipeClickPending=true;this.navigate(next.id);}}
     renderServiceMenu(){
-      const grid=this.q('.service-grid');if(!grid)return;this._serviceWidgets=serviceWidgets(this.config);patchMarkup(grid,this._serviceWidgets.map(w=>widgetMarkup(w,this._hass,{...this.runtimeConfig(),_native:this.nativeState})).join(''));grid.style.setProperty('--bg',color(this.config.service_menu?.background,color(this.config.background,palette(this.config).bg)));
+      const grid=this.q('.service-grid');if(!grid)return;
+      this._serviceWidgets=serviceWidgets(this.config);
+      const options={...this.runtimeConfig(),_native:this.nativeState,_serviceMenu:true};
+      patchMarkup(grid,this._serviceWidgets.map(w=>widgetMarkup(w,this._hass,options)).join(''));
+      grid.style.setProperty('--bg',color(this.config.service_menu?.background,color(this.config.background,palette(this.config).bg)));
+      // Older custom menus may have deleted the schedule. Keep the switch
+      // accessible in a separate row without writing over their coordinates.
+      const fallback=this.config.allow_night_screen_off===true&&!this._serviceWidgets.some(w=>w.type==='service_schedule'&&w.visible);
+      let dock=this.q('.night-dock');
+      grid.classList.toggle('with-night-dock',fallback);
+      if(!fallback){dock?.remove();return;}
+      if(!dock){
+        dock=document.createElement('div');dock.className='night-dock free-grid';
+        dock.onclick=e=>{if(e.target.closest('[data-action="service_night"]:not(:disabled)'))this.widgetAction({},'service_night');};
+        grid.after(dock);
+      }
+      const w=styleWidget(normalizeWidget({id:'night_dock',type:'service_schedule',x:0,y:0,w:480,h:480,font_size:15}),options);
+      patchMarkup(dock,widgetMarkup(w,this._hass,{...options,panel_width:480,panel_height:480}));
     }
     previewClock(){this.close();this.clockPreview=true;this.previewUntil=Date.now()+120000;this.setClock(true);this.tick();}
     service(domain,service,data,{guard,done}={}){
@@ -256,6 +296,10 @@
         if(this.q('[data-overlay="settings"]').hidden)return;
         if(action==='service_back')this.close();
         else if(action==='service_clock')this.previewClock();
+        else if(action==='service_night'&&this.config.allow_night_screen_off===true&&this.nativeState?.nightScreenSupported===true){
+          window.HmiKiosk?.setNightScreenOff?.(!this.nativeState.nightScreenOff);
+          this.refreshNativeState();
+        }
         else if(action==='service_exit')window.HmiKiosk?.exitKiosk();
         else if(action==='service_pin'){if(typeof window.HmiKiosk?.openPinSettings==='function')window.HmiKiosk.openPinSettings();else this.notice(this.t("Обновите приложение киоска для настройки PIN"));}
         else if(action==='service_lock'){window.HmiKiosk?.setChildLock(!this.nativeState?.locked);this.refreshNativeState();}
@@ -356,7 +400,23 @@
       this.q('[data-native-status]').textContent=state.owner?(state.locked?this.t("Выход и настройки защищены PIN"):this.t("Защита выключена")):(window.HmiKiosk?this.t("Режим киоска ещё не настроен"):this.t("Защита управляется на самой панели"));
       this.q('.protection').style.opacity=state.owner&&state.locked?'1':'.25';this.q('[data-exit]').hidden=!window.HmiKiosk;
     }
-    setClock(visible){if(this.preview)return;if(visible){const idle=this.lastTouch;this.close();this.lastTouch=idle;}this.clockShown=visible;this.q('.clock').hidden=!visible;this.applyBrightness();}
+    setClock(visible){
+      if(this.preview)return;
+      if(visible){const idle=this.lastTouch;this.close();this.lastTouch=idle;}
+      this.clockShown=visible;
+      const clock=this.q('.clock');clock.hidden=!visible;
+      this.nightBlank=false;clock.classList.remove('screen-off');
+      this.applyBrightness();
+      if(!visible||!this.isConnected||this.clockPreview||this.config.allow_night_screen_off!==true||
+         this.nativeState?.nightScreenSupported!==true||this.nativeState.nightScreenOff!==true||
+         typeof window.HmiKiosk?.sleepUntil!=='function')return;
+      const zone=timezoneFor(this.config,this._hass),now=new Date();
+      if(!inNight(now,this.config.night_start,this.config.night_end,zone))return;
+      const morning=morningDeadline(now,this.config.night_end,zone);
+      if(morning-now.getTime()<2500)return;
+      this.nightBlank=true;clock.classList.add('screen-off');
+      try{window.HmiKiosk.sleepUntil(morning);}catch(_){this.onSleepFailed();}
+    }
     tick(){if(this.preview||!this.config||!this.q('.clock'))return;const now=new Date();
       if(this.sourceHass&&!!this.offline===this.online){this.syncConnection();this.update();}
       for(const [id,p] of this.targets)if(Date.now()>p.until){
@@ -382,6 +442,8 @@
     .offline{position:absolute;z-index:4;bottom:0;left:0;right:0;height:8%;display:flex;align-items:center;justify-content:center;background:#663527;color:#fff;font-size:min(3.2cqi,4.2dvh);pointer-events:none}
     .is-offline.grid-mode>.free-grid{inset:0 4% 8%}
     .is-offline .page-dots{bottom:calc(8% + 1cqi)}
+    .clock.screen-off>*{visibility:hidden}.clock.screen-off~.notice{display:none}
+    .service-grid.with-night-dock{bottom:14%}.service-overlay>.night-dock{inset:87% 3.33% 2%}
     .is-offline .grid-widget button:disabled{opacity:.74}
     .is-offline:not(.grid-mode){padding-bottom:10%}
     .notice{pointer-events:none}

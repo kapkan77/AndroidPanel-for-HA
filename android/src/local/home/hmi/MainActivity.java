@@ -4,7 +4,9 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.app.admin.DevicePolicyManager;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
@@ -19,6 +21,7 @@ import android.os.Bundle;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Base64;
@@ -58,6 +61,14 @@ public class MainActivity extends Activity {
     private NumericPinDialog pinDialog;
     private Dialog pinSettingsDialog;
     private boolean trustedPage;
+    private boolean nightSupported,sleepRequested,displayWasOff,discardWakeGesture;
+    private long lastInput,ignoreTouchUntil;
+    private final BroadcastReceiver displayReceiver=new BroadcastReceiver(){
+        @Override public void onReceive(Context context,Intent intent){
+            if(Intent.ACTION_SCREEN_OFF.equals(intent.getAction()))displayWasOff=true;
+            if(Intent.ACTION_SCREEN_ON.equals(intent.getAction()))displayAwake();
+        }
+    };
     private long blockedUntil, gestureStarted;
     private int failures, taps;
     private final PinAccess pinAccess=new PinAccess();
@@ -78,7 +89,12 @@ public class MainActivity extends Activity {
         browser.getSettings().setTextZoom(100);
         browser.getSettings().setAllowFileAccess(false);
         browser.getSettings().setAllowContentAccess(false);
-        browser.getSettings().setUserAgentString(browser.getSettings().getUserAgentString() + " HmiKiosk/1.3.0");
+        browser.getSettings().setUserAgentString(browser.getSettings().getUserAgentString() + " HmiKiosk/1.4.0");
+        nightSupported=NightScreen.supported(this);
+        IntentFilter displayFilter=new IntentFilter(Intent.ACTION_SCREEN_OFF);
+        displayFilter.addAction(Intent.ACTION_SCREEN_ON);
+        registerReceiver(displayReceiver,displayFilter);
+        lastInput=SystemClock.elapsedRealtime();
         CookieManager.getInstance().setAcceptCookie(true);
         browser.addJavascriptInterface(new Bridge(), "HmiKiosk");
         browser.setWebViewClient(new WebViewClient() {
@@ -106,7 +122,12 @@ public class MainActivity extends Activity {
         else {browser.loadUrl(startUrl());if (!hasPin()) handler.postDelayed(this::setupPin,500);}
     }
 
-    @Override protected void onResume() { super.onResume(); immersive(); if (prefs != null) applyProtection(); }
+    @Override protected void onResume() {
+        super.onResume();
+        if(displayWasOff && getSystemService(PowerManager.class).isInteractive())displayAwake();
+        immersive();
+        if (prefs != null) applyProtection();
+    }
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);setIntent(intent);
         if(intent.getBooleanExtra("refresh_url",false)&&browser!=null&&!startUrl().isEmpty()){
@@ -115,8 +136,12 @@ public class MainActivity extends Activity {
     }
     @Override public void onWindowFocusChanged(boolean focus) { super.onWindowFocusChanged(focus); if(focus)immersive(); }
     @Override public void onBackPressed() { if (locked()) withAuth(this::nativeMenu); else nativeMenu(); }
-    @Override protected void onDestroy() { if(pinDialog!=null)pinDialog.dismiss();if(pinSettingsDialog!=null)pinSettingsDialog.dismiss();pinWorker.shutdownNow();handler.removeCallbacksAndMessages(null); if(browser!=null){browser.removeJavascriptInterface("HmiKiosk"); browser.destroy();} super.onDestroy(); }
+    @Override protected void onDestroy() { unregisterReceiver(displayReceiver);if(pinDialog!=null)pinDialog.dismiss();if(pinSettingsDialog!=null)pinSettingsDialog.dismiss();pinWorker.shutdownNow();handler.removeCallbacksAndMessages(null); if(browser!=null){browser.removeJavascriptInterface("HmiKiosk"); browser.destroy();} super.onDestroy(); }
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        lastInput=SystemClock.elapsedRealtime();
+        if(event.getActionMasked()==MotionEvent.ACTION_DOWN)
+            discardWakeGesture=displayWasOff || sleepRequested || lastInput<ignoreTouchUntil;
+        if(discardWakeGesture)return true;
         if (event.getAction()==MotionEvent.ACTION_DOWN && event.getX()<48 && event.getY()<48) {
             long now=SystemClock.elapsedRealtime();
             if(now-gestureStarted>2500){gestureStarted=now;taps=0;}
@@ -137,6 +162,36 @@ public class MainActivity extends Activity {
     private void setBrightnessValue(float value) {
         WindowManager.LayoutParams params=getWindow().getAttributes();
         params.screenBrightness=Math.max(.035f,Math.min(.9f,value));getWindow().setAttributes(params);
+    }
+    private void displayAwake(){
+        if(!displayWasOff&&!sleepRequested)return;
+        displayWasOff=false;
+        sleepRequested=false;
+        taps=0;
+        lastInput=SystemClock.elapsedRealtime();
+        ignoreTouchUntil=lastInput+450;
+        if(nightSupported)NightScreen.cancel(this);
+        if(trustedPage)browser.evaluateJavascript("window.dispatchEvent(new Event('hmi-kiosk-wake'));",null);
+    }
+    private void requestNightSleep(long morning){
+        if(!trustedPage||!nightSupported||sleepRequested||displayWasOff||isFinishing()
+                ||!prefs.getBoolean(NightScreen.ENABLED,false))return;
+        if(!hasWindowFocus()||SystemClock.elapsedRealtime()-lastInput<9000
+                ||!NightScreen.sleep(this,morning)){
+            sleepFailed();
+            return;
+        }
+        sleepRequested=true;
+        handler.postDelayed(()->{
+            if(sleepRequested&&!displayWasOff&&getSystemService(PowerManager.class).isInteractive()){
+                sleepRequested=false;
+                NightScreen.cancel(this);
+                sleepFailed();
+            }
+        },3500);
+    }
+    private void sleepFailed(){
+        if(trustedPage)browser.evaluateJavascript("window.dispatchEvent(new Event('hmi-kiosk-sleep-failed'));",null);
     }
     private void applyProtection() {
         if (!owner() || !hasPin()) { stateChanged(); return; }
@@ -256,7 +311,17 @@ public class MainActivity extends Activity {
         policy.addPersistentPreferredActivity(admin,filter,target);
     }
     private final class Bridge {
-        @JavascriptInterface public String getState() {try{int mode=((android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE)).getLockTaskModeState();return new JSONObject().put("owner",owner()).put("locked",locked() && mode==android.app.ActivityManager.LOCK_TASK_MODE_LOCKED).put("lockTaskMode",mode).put("hasPin",hasPin()).put("pinUiVersion",2).put("pinGraceSeconds",pinGraceSeconds()).put("pinGraceLabel",graceLabel()).toString();}catch(Exception e){return "{}";} }
+        @JavascriptInterface public String getState() {try{int mode=((android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE)).getLockTaskModeState();return new JSONObject().put("owner",owner()).put("locked",locked() && mode==android.app.ActivityManager.LOCK_TASK_MODE_LOCKED).put("lockTaskMode",mode).put("hasPin",hasPin()).put("pinUiVersion",2).put("pinGraceSeconds",pinGraceSeconds()).put("pinGraceLabel",graceLabel()).put("nightScreenSupported",nightSupported).put("nightScreenOff",nightSupported&&prefs.getBoolean(NightScreen.ENABLED,false)).toString();}catch(Exception e){return "{}";} }
+        @JavascriptInterface public void setNightScreenOff(boolean enabled) {
+            runOnUiThread(()->{
+                if(!trustedPage||!nightSupported||!pinAccess.allows(SystemClock.elapsedRealtime(),true,0))return;
+                prefs.edit().putBoolean(NightScreen.ENABLED,enabled).apply();
+                stateChanged();
+            });
+        }
+        @JavascriptInterface public void sleepUntil(double morning) {
+            if(Double.isFinite(morning))runOnUiThread(()->requestNightSleep((long)morning));
+        }
         @JavascriptInterface public void requestSettings() {runOnUiThread(()->{if(trustedPage)withAuth(MainActivity.this::webSettings);});}
         @JavascriptInterface public void openPinSettings() {runOnUiThread(()->{if(trustedPage)withAuth(MainActivity.this::pinSettings);});}
         @JavascriptInterface public void setChildLock(boolean enabled) {runOnUiThread(()->{if(!trustedPage)return;if(!owner()){toast("Режим владельца устройства не настроен");return;}Runnable apply=()->{prefs.edit().putBoolean("child_lock",enabled).apply();applyProtection();};if(enabled)apply.run();else withAuth(apply);});}
